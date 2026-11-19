@@ -28,7 +28,10 @@ sanitize_method_id() {
 # (e.g. ClassLoadingStrategy.Default.WrappingDispatcher). Java merges a package
 # across source roots/jars on the classpath, so only the package name has to
 # match — the folder under this root mirrors it by convention.
-BENCH_SRC_ROOT="${BENCH_SRC_ROOT:-sut/byte-buddy/byte-buddy-benchmark/src/main/java}"
+# The module comes from the SUT config (SUT_BENCH_MODULE in suts/<name>.env).
+source "$(dirname "${BASH_SOURCE[0]}")/sut_config.sh"
+[[ -n "${SUT_GIT_DIR:-}" && -n "${SUT_BENCH_MODULE+x}" ]] || load_sut || return 1
+BENCH_SRC_ROOT="${BENCH_SRC_ROOT:-${SUT_GIT_DIR}/${SUT_BENCH_MODULE:+${SUT_BENCH_MODULE}/}src/main/java}"
 
 # Prints the Java package of production file $1, derived from its path below
 # the nearest ".../main/java/" (absolute or relative path both work), e.g.

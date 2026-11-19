@@ -15,12 +15,13 @@ import java.util.regex.Pattern;
  * Rewrites private constructor calls reported by javac into BenchAccess.newInstance(...).
  * Calls inside a @Benchmark method are moved into @Setup (reflection is never measured).
  *
- * Usage : mvn compile output on stdin | java PrivateAccessFixer.java <benchmark .java file>
+ * Usage : mvn compile output on stdin | java PrivateAccessFixer.java <benchmark .java file> [helper package]
+ *         helper package = package of the SUT's BenchAccess class (SUT_BENCH_HELPER_PKG), default net.bytebuddy.benchmark.
  * Exit  : 0 = file rewritten, 2 = nothing to fix.
  */
 public class PrivateAccessFixer {
 
-    static final String HELPER = "net.bytebuddy.benchmark.BenchAccess";
+    static String HELPER = "net.bytebuddy.benchmark.BenchAccess"; // overridden by args[1]
     static final Pattern LOCATION = Pattern.compile("\\.java:\\[(\\d+),(\\d+)\\]");
     static final Pattern PRIVATE = Pattern.compile("([\\w$]+)\\([^()]*\\) has private access in ([\\w.$]+)");
     static final Pattern METHOD_HEADER = Pattern.compile("[\\w$]+\\s*\\((?:[^()]|\\([^()]*\\))*\\)\\s*(?:throws\\s+[\\w$.,\\s]+)?$");
@@ -61,6 +62,9 @@ public class PrivateAccessFixer {
 
     public static void main(String[] args) throws Exception {
         Path file = Path.of(args[0]);
+        if (args.length > 1 && !args[1].isBlank()) {
+            HELPER = args[1] + ".BenchAccess";
+        }
         String log = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
         String src = Files.readString(file, StandardCharsets.UTF_8);
 

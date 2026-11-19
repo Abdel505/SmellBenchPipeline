@@ -40,8 +40,20 @@ fi
 source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 [[ -n "${BENCH_STORE_PULLED:-}" ]] || bench_store_pull
 
-# Maven wrapper: mvnw.cmd on Windows (Git Bash), mvnw elsewhere (CI).
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) MVNW="./mvnw.cmd" ;; *) MVNW="./mvnw" ;; esac
+# Build wrappers: .cmd/.bat on Windows (Git Bash), plain scripts elsewhere (CI).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat" ;;
+  *)                    MVNW="./mvnw";     GRADLEW="./gradlew" ;;
+esac
+
+# Compile the SUT's benchmark module (SUT_BENCH_MODULE) with the SUT's build tool, to validate a benchmark.
+compile_bench_module() {
+  case "${SUT_BUILD_TOOL}" in
+    maven)  (cd "${SUT_GIT_DIR}" && "$MVNW" -q ${SUT_BENCH_MODULE:+-pl "${SUT_BENCH_MODULE}"} -am compile) ;;
+    gradle) (cd "${SUT_GIT_DIR}" && "$GRADLEW" -q "${SUT_BENCH_MODULE:+:${SUT_BENCH_MODULE}}:compileJava") ;;
+    *)      echo "compile_bench_module: SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' can't compile benchmarks (maven|gradle)"; return 1 ;;
+  esac
+}
 
 # --- Path derivation ---
 SOURCE_FILE="$(realpath "$1")"
@@ -304,20 +316,22 @@ for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
     # JMH writes these under <benchmark package>/jmh_generated/, which is now
     # the production package (PACKAGE_NAME), not net/bytebuddy/benchmark.
     PACKAGE_PATH="${PACKAGE_NAME//.//}"
-    rm -f "sut/byte-buddy/byte-buddy-benchmark/target/generated-sources/annotations/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"* \
-          "sut/byte-buddy/byte-buddy-benchmark/target/classes/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"*
+    BENCH_MOD_DIR="${SUT_GIT_DIR}/${SUT_BENCH_MODULE}"
+    rm -f "${BENCH_MOD_DIR}/target/generated-sources/annotations/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"* \
+          "${BENCH_MOD_DIR}/target/classes/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"* \
+          "${BENCH_MOD_DIR}/build/classes/java/main/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"*
 
-    log "Validating with Maven compile (byte-buddy-benchmark module)..."
+    log "Validating with ${SUT_BUILD_TOOL} compile (${SUT_BENCH_MODULE:-root} module)..."
     COMPILED=0
     for ((fix_round = 0; ; fix_round++)); do
-      if COMPILE_OUT="$(cd sut/byte-buddy && "$MVNW" -q -pl byte-buddy-benchmark -am compile 2>&1)"; then
+      if COMPILE_OUT="$(compile_bench_module 2>&1)"; then
         COMPILED=1
         break
       fi
       echo "$COMPILE_OUT"
       # Private constructor calls → reflection via BenchAccess, then recompile (no new LLM call).
       (( fix_round < MAX_ACCESS_FIXES )) && grep -q "has private access" <<< "$COMPILE_OUT" || break
-      printf '%s\n' "$COMPILE_OUT" | java scripts/lib/PrivateAccessFixer.java "$TARGET" || break
+      printf '%s\n' "$COMPILE_OUT" | java scripts/lib/PrivateAccessFixer.java "$TARGET" "${SUT_BENCH_HELPER_PKG}" || break
       log "  Rewrote private constructor call(s) to BenchAccess — recompiling"
     done
     if (( COMPILED )); then

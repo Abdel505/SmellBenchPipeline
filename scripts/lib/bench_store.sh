@@ -8,8 +8,8 @@ _BS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$(dirname "${BASH_SOURCE[0]}")/sut_config.sh"
 load_sut || return 1
 BENCH_STORE="${SUT_BENCH_STORE}"
-_BS_SUT="${_BS_ROOT}/sut/byte-buddy"
-_BS_SRC="byte-buddy-benchmark/src/main/java"   # relative to the SUT root
+_BS_SUT="${SUT_GIT_DIR}"
+_BS_SRC="${SUT_BENCH_MODULE:+${SUT_BENCH_MODULE}/}src/main/java"   # relative to the SUT root
 
 # store -> SUT: restore stored benchmarks before compiling/generating.
 bench_store_pull() {
