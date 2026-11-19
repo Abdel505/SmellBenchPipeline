@@ -224,44 +224,46 @@ if [[ -n "${BLOCKED_INFO}" ]]; then
 fi
 
 # --- Build + run JMH directly (replaces the deleted app/ Gradle jmhRun task) ---
-SUT_DIR="${ROOT_DIR}/sut/byte-buddy"
-BENCH_SRC="${SUT_DIR}/byte-buddy-benchmark/src/main/java"
+# Everything SUT-specific comes from suts/<name>.env (loaded above by load_sut).
+SUT_DIR="${SUT_GIT_DIR}"
+BENCH_SRC="${SUT_DIR}/${SUT_BENCH_MODULE:+${SUT_BENCH_MODULE}/}src/main/java"
 JMH_OUT="${ROOT_DIR}/build/jmh-classes"
-M2="${HOME}/.m2/repository"
 
 # Windows java/javac need C:/... paths and ';' as classpath separator.
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) winpath() { cygpath -m "$1"; }; SEP=";"; MVNW="./mvnw.cmd" ;;
-  *)                    winpath() { echo "$1"; };       SEP=":"; MVNW="./mvnw" ;;
+  MINGW*|MSYS*|CYGWIN*) winpath() { cygpath -m "$1"; }; SEP=";"; MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat" ;;
+  *)                    winpath() { echo "$1"; };       SEP=":"; MVNW="./mvnw";     GRADLEW="./gradlew" ;;
 esac
 
-# 0) Restore generated benchmarks from benchmarks/ (a fresh SUT clone, e.g. CI, has none).
+# Fail fast with the setting to fix, instead of a confusing javac/JMH error later.
+cfg_fail() { echo "[run-benchmarks] ERROR: $1 not found: $2 (check suts/${SUT_NAME}.env)" >&2; exit 1; }
+[[ -d "${SUT_DIR}" ]] || cfg_fail SUT_GIT_DIR "${SUT_DIR}"
+[[ -d "${SUT_DIR}/${SUT_BENCH_MODULE}" ]] || cfg_fail SUT_BENCH_MODULE "${SUT_DIR}/${SUT_BENCH_MODULE}"
+
+# 0) Restore generated benchmarks from benchmarks/<sut>/ (a fresh SUT clone, e.g. CI, has none).
 source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 bench_store_pull
 
-# 1) Compile the checked-out SUT. Stale maven-status caches break on the non-ASCII path, so drop them.
-echo "[run-benchmarks] Compiling byte-buddy-dep..."
-rm -rf "${SUT_DIR}"/byte-buddy-*/target/maven-status
-(cd "${SUT_DIR}" && MAVEN_OPTS="${MAVEN_OPTS:-} -Dfile.encoding=UTF-8" "${MVNW}" -q -pl byte-buddy-dep -am compile)
-
-# Third-party jars used by handwritten benchmarks; versions taken from the SUT's root pom.
-pom_prop() { sed -n "s|.*<$1>\([^<]*\)</$1>.*|\1|p" "${SUT_DIR}/pom.xml" | head -1; }
-CGLIB_V="$(pom_prop version.cglib)"
-JAVASSIST_V="$(pom_prop version.javassist)"
-
-# Download a jar into ~/.m2 if missing (fresh CI runner): $1=groupId $2=artifactId $3=version.
-ensure_jar() {
-  local jar="${M2}/${1//.//}/$2/$3/$2-$3.jar"
-  [[ -f "$jar" ]] || (cd "${SUT_DIR}" && "${MVNW}" -q dependency:get -Dartifact="$1:$2:$3")
-}
-ensure_jar cglib cglib-nodep "${CGLIB_V}"
-ensure_jar org.javassist javassist "${JAVASSIST_V}"
+# 1) Build the checked-out SUT with its own build tool and SUT_BUILD_CMD (word-split on purpose).
+echo "[run-benchmarks] Building SUT ${SUT_NAME} (${SUT_BUILD_TOOL})..."
+case "${SUT_BUILD_TOOL}" in
+  maven)
+    # Stale maven-status caches break on the non-ASCII path, so drop them.
+    rm -rf "${SUT_DIR}"/target/maven-status "${SUT_DIR}"/*/target/maven-status
+    (cd "${SUT_DIR}" && MAVEN_OPTS="${MAVEN_OPTS:-} -Dfile.encoding=UTF-8" "${MVNW}" ${SUT_BUILD_CMD}) ;;
+  gradle) (cd "${SUT_DIR}" && "${GRADLEW}" ${SUT_BUILD_CMD}) ;;
+  none)   echo "[run-benchmarks] SUT_BUILD_TOOL=none: using existing classes" ;;
+  *)      echo "[run-benchmarks] ERROR: unknown SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' (maven|gradle|none)" >&2; exit 1 ;;
+esac
+[[ -d "${SUT_DIR}/${SUT_CLASSES_DIR}" ]] || cfg_fail SUT_CLASSES_DIR "${SUT_DIR}/${SUT_CLASSES_DIR}"
 
 AMBER_CORE="$(winpath "${ROOT_DIR}/libs/jmh-core-1.37-all.jar")"
 AMBER_PROC="$(winpath "${ROOT_DIR}/libs/jmh-generator-annprocess-1.37-amber.jar")"
-CP="${AMBER_CORE}${SEP}$(winpath "${SUT_DIR}/byte-buddy-dep/target/classes")"
-CP+="${SEP}$(winpath "${M2}/cglib/cglib-nodep/${CGLIB_V}/cglib-nodep-${CGLIB_V}.jar")"
-CP+="${SEP}$(winpath "${M2}/org/javassist/javassist/${JAVASSIST_V}/javassist-${JAVASSIST_V}.jar")"
+CP="${AMBER_CORE}${SEP}$(winpath "${SUT_DIR}/${SUT_CLASSES_DIR}")"
+# Optional per-SUT extra jars (e.g. byte-buddy's cglib/javassist): sut_extra_cp prints one path per line.
+if declare -F sut_extra_cp >/dev/null; then
+  while IFS= read -r jar; do [[ -n "$jar" ]] && CP+="${SEP}$(winpath "$jar")"; done < <(sut_extra_cp)
+fi
 
 # 2) Compile benchmarks with the AMBER annotation processor (stock one -> "unexpected tag = I").
 #    Fresh output dir each run so no stale BenchmarkList entries survive.
