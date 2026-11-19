@@ -1,6 +1,6 @@
 # SmellBenchPipeline
 
-SmellBenchPipeline looks for **performance problems in new commits** of a Java project. The project it watches is called the SUT (system under test); right now that's **byte-buddy**.
+SmellBenchPipeline looks for **performance problems in new commits** of a Java project. The project it watches is called the SUT (system under test). The default is **byte-buddy**, and you can add any other Java repo (see [Adding a new repo](#adding-a-new-repo)).
 
 For each new SUT commit, it:
 
@@ -33,11 +33,27 @@ SUT commit ─► detect ─► collect ─► smells (LLM) ─► filter ─►
 ## Setup (once)
 
 ```bash
-git clone https://github.com/raphw/byte-buddy sut/byte-buddy   # the SUT
-source sut.env                                                 # SUT paths + shortcuts
+git clone https://github.com/raphw/byte-buddy sut/byte-buddy   # the default SUT
+source sut.env                                                 # loads the SUT config + shortcuts
 ```
 
 Run `source sut.env` again in every new terminal. It loads the short commands below.
+
+## Adding a new repo
+
+Each repo has its own config file, `suts/<name>.env`, and its own data folders. `addsut` creates all of it:
+
+```bash
+addsut https://github.com/someone/my-project      # clone into sut/my-project + write suts/my-project.env
+SUT=my-project source sut.env                     # switch to it (byte-buddy: SUT=byte-buddy source sut.env)
+suts                                              # list repos; * = the loaded one
+```
+
+`addsut` detects the build tool (Maven or Gradle), the main branch, the source folder and the package name.
+If the repo has several modules, it stops and lists them; rerun it with the one holding the main code:
+`addsut <url> --module <dir>`. Open the generated `suts/<name>.env` once to check the values.
+
+Results never mix: each repo uses `data/<name>/`, `benchmarks/<name>/` and `bench-reports/<name>/`.
 
 ---
 
@@ -51,8 +67,8 @@ Run the steps in order. Each one reads the previous step's output from `pipeline
 | 2 | `collect` | Extracts the source code of those methods | `applicability-targets.json` |
 | 3 | `smells` | Asks the LLM which smells apply | `applicability-results.json` |
 | 4 | `filter` | Splits methods into smelly / clean | `smelly_methods.txt`, `clean_methods.txt` |
-| 5 | `matrix` | Generates benchmarks for smelly methods and updates the coverage matrix | `data/coverage-matrix.csv`, `benchmarks/` |
-| 6 | `runbench` | Runs the JMH benchmarks and compares them with the best score | `data/best-result.json`, `bench-reports/` |
+| 5 | `matrix` | Generates benchmarks for smelly methods and updates the coverage matrix | `data/<sut>/coverage-matrix.csv`, `benchmarks/<sut>/` |
+| 6 | `runbench` | Runs the JMH benchmarks and compares them with the best score | `data/<sut>/best-result.json`, `bench-reports/<sut>/` |
 
 ```bash
 detect
@@ -70,6 +86,8 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 
 | Shortcut | What it does |
 |---|---|
+| `suts` | Lists the configured repos (`*` = loaded one) |
+| `addsut <git-url> [--module <dir>]` | Adds a new repo (clone + config) |
 | `commits [N]` | Lists the last N SUT commits that changed code |
 | `go <hash>` | Checks out that SUT commit, to test the pipeline on it |
 | `latest` | Goes back to the newest SUT commit |
@@ -91,15 +109,15 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 
 ## How results are judged
 
-- `data/best-result.json` keeps the **best score of each benchmark** and the **SUT commit** it was measured on (`sut_commit_id`).
+- `data/<sut>/best-result.json` keeps the **best score of each benchmark** and the **SUT commit** it was measured on (`sut_commit_id`).
 - Every run is compared with that baseline using a statistical test (bootstrap). The verdict is **faster**, **slower** or **no change**.
-- Each run also writes an **HTML dashboard** to `bench-reports/standard/` (or `amber/`).
+- Each run also writes an **HTML dashboard** to `bench-reports/<sut>/standard/` (or `amber/`).
 
 ---
 
 ## CI/CD (GitHub Actions)
 
-`.github/workflows/build.yml` runs the whole pipeline on GitHub on every push to `main`. You can also start it by hand: **Actions → Run workflow**.
+`.github/workflows/build.yml` runs the whole pipeline on GitHub on every push to `main` (for byte-buddy). You can also start it by hand: **Actions → Run workflow**, and type the repo name in **sut** (any `suts/<name>.env` that is committed).
 
 | Job | Steps |
 |---|---|
@@ -107,7 +125,7 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 | 2. `benchmarks` | runs the benchmark of the **first coverage-matrix entry** with plain JMH, then commits the results |
 
 When CI finishes, a bot commits the results to `main`, with `[skip ci]` in the message so the commit doesn't start another run:
-`data/coverage-matrix.csv`, `data/best-result.json`, `benchmarks/`, `bench-reports/`, `pipeline-output/`.
+`data/<sut>/coverage-matrix.csv`, `data/<sut>/best-result.json`, `benchmarks/<sut>/`, `bench-reports/<sut>/`, `pipeline-output/`.
 You can browse them directly on GitHub.
 
 Keys are stored as **repository secrets**, never in the code.
@@ -127,10 +145,12 @@ Keys are stored as **repository secrets**, never in the code.
 | `smell-checker/` | The LLM smell checker and the 17 smell families (`generalized_templates.json`) |
 | `tools/` | Config guard, bootstrap comparison and dashboard generator |
 | `libs/` | Tool jars: AST generator, Chat2Benchmark, JMH / AMBER |
-| `benchmarks/` | **All generated benchmarks** (tracked). They're copied into the SUT before each run |
-| `data/` | `coverage-matrix.csv` (method → benchmark) and `best-result.json` (baselines) |
-| `bench-reports/` | Dashboards and statistics for each run |
+| `suts/` | One config file per repo (`<name>.env`): URL, branch, modules, build command |
+| `benchmarks/<sut>/` | **All generated benchmarks** (tracked). They're copied into the SUT before each run |
+| `data/<sut>/` | `coverage-matrix.csv` (method → benchmark) and `best-result.json` (baselines) |
+| `bench-reports/<sut>/` | Dashboards and statistics for each run |
 | `pipeline-output/` | Files passed between steps |
-| `sut/` | The SUT clone (not tracked) |
-| `sut.env`, `shortcuts.env` | SUT paths and shortcut commands |
+| `sut/` | The SUT clones, one folder per repo (not tracked) |
+| `sut.env`, `shortcuts.env` | Loads the chosen SUT config + the shortcut commands |
+| `scripts/tests/` | Tests for the scripts: `bash scripts/tests/run_all.sh` |
 | `.github/workflows/build.yml` | The CI pipeline |
