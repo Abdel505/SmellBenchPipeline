@@ -6,6 +6,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      sut:
+        description: "Which SUT to run (a suts/<name>.env file)"
+        type: string
+        default: byte-buddy
       method_scope:
         description: "Which changed methods to process"
         type: choice
@@ -23,17 +27,15 @@ on:
         type: string
         default: '2'
 
-# One pipeline run per branch at a time (both jobs write data/ and push).
+# One pipeline run per branch and SUT at a time (both jobs write data/<sut>/ and push).
 concurrency:
-  group: pipeline-${{ github.ref }}
+  group: pipeline-${{ github.ref }}-${{ inputs.sut || 'byte-buddy' }}
   cancel-in-progress: false
 
-# Same values as sut.env, shared by every step.
+# The SUT to run; everything else (repo, paths, build) comes from suts/<SUT>.env.
+# Push runs use byte-buddy; manual runs use the "sut" input.
 env:
-  SUT_GIT_DIR: sut/byte-buddy
-  SUT_SRC_FILTER: "byte-buddy-dep/src/main/java.*\\.java$"
-  SUT_SRC_STRIP: "byte-buddy-dep/src/main/java/"
-  SUT_SRC_ROOT: "${{ github.workspace }}/sut/byte-buddy/byte-buddy-dep/src/main/java"
+  SUT: ${{ inputs.sut || 'byte-buddy' }}
 
 jobs:
 
@@ -49,13 +51,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      # fetch-depth 2: detect diffs HEAD~1..HEAD of the SUT.
-      - name: Checkout byte-buddy (SUT)
-        uses: actions/checkout@v4
-        with:
-          repository: raphw/byte-buddy
-          path: sut/byte-buddy
-          fetch-depth: 2
+      # Exports SUT_* to later steps and clones the SUT (depth 2: detect diffs HEAD~1..HEAD).
+      - name: Load SUT config + clone SUT
+        run: bash scripts/ci_load_sut.sh
 
       - name: Set up JDK 21   # ast-generator.jar is compiled for Java 21
         uses: actions/setup-java@v4
@@ -110,9 +108,9 @@ jobs:
           name: pipeline-state
           path: |
             pipeline-output/
-            data/byte-buddy/coverage-matrix.csv
-            data/byte-buddy/best-result.json
-            benchmarks/
+            data/${{ env.SUT }}/coverage-matrix.csv
+            data/${{ env.SUT }}/best-result.json
+            benchmarks/${{ env.SUT }}/
           if-no-files-found: warn
           retention-days: 7
 
@@ -130,12 +128,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Checkout byte-buddy (SUT)
-        uses: actions/checkout@v4
-        with:
-          repository: raphw/byte-buddy
-          path: sut/byte-buddy
-          fetch-depth: 2
+      - name: Load SUT config + clone SUT
+        run: bash scripts/ci_load_sut.sh
 
       - name: Set up JDK 21   # ast-generator.jar is compiled for Java 21
         uses: actions/setup-java@v4
@@ -156,14 +150,15 @@ jobs:
           name: pipeline-state
           path: .
 
-      # An empty matrix would make run-benchmarks.sh fall back to ALL byte-buddy benchmarks.
+      # An empty matrix would make run-benchmarks.sh fall back to ALL the SUT's benchmarks.
       - name: Run JMH benchmark (first coverage-matrix entry)
         run: |
-          if [[ ! -s data/byte-buddy/coverage-matrix.csv ]]; then
+          MATRIX="data/${SUT_NAME}/coverage-matrix.csv"
+          if [[ ! -s "$MATRIX" ]]; then
             echo "Coverage matrix is empty — nothing to benchmark."; exit 0
           fi
           # Run only the first matrix row's benchmark (3rd column), not all of them.
-          FIRST_BENCH="$(head -n 1 data/byte-buddy/coverage-matrix.csv | cut -d'|' -f3 | tr -d ' \r')"
+          FIRST_BENCH="$(head -n 1 "$MATRIX" | cut -d'|' -f3 | tr -d ' \r')"
           if [[ -z "$FIRST_BENCH" ]]; then
             echo "First matrix row has no benchmark — nothing to run."; exit 0
           fi
@@ -185,19 +180,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           # State + reports, so results are browsable on GitHub (never "git add .").
-          git add data/byte-buddy/coverage-matrix.csv data/byte-buddy/best-result.json benchmarks/ \
-                  bench-reports/ pipeline-output/
+          git add "data/${SUT_NAME}/coverage-matrix.csv" "data/${SUT_NAME}/best-result.json" \
+                  "benchmarks/${SUT_NAME}/" "bench-reports/${SUT_NAME}/" pipeline-output/
           git diff --cached --quiet || \
-            git commit -m "chore: update benchmark results [skip ci]"
+            git commit -m "chore: update ${SUT_NAME} benchmark results [skip ci]"
           git push origin HEAD:${{ github.ref_name }}
 
       - name: Upload benchmark artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-results-${{ github.sha }}
+          name: benchmark-results-${{ env.SUT }}-${{ github.sha }}
           path: |
-            data/byte-buddy/jmh-result.json
-            data/byte-buddy/best-result.json
-            bench-reports/
+            data/${{ env.SUT }}/jmh-result.json
+            data/${{ env.SUT }}/best-result.json
+            bench-reports/${{ env.SUT }}/
           retention-days: 30
