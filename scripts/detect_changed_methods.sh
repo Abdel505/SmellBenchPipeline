@@ -19,11 +19,9 @@ maybe_show_help "${1:-}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "${ROOT_DIR}/pipeline-output"
 
-# SUT configuration — override these for external projects (e.g. byte-buddy)
-SUT_GIT_DIR="${SUT_GIT_DIR:-${ROOT_DIR}}"
-SUT_SRC_FILTER="${SUT_SRC_FILTER:-src/main/java.*\.java\$}"
-SUT_SRC_STRIP="${SUT_SRC_STRIP:-sut/byte-buddy}"
-SUT_SRC_ROOT="${SUT_SRC_ROOT:-${ROOT_DIR}/sut/byte-buddy}"
+# SUT configuration (SUT_GIT_DIR, SUT_SRC_FILTER, SUT_SRC_STRIP, SUT_SRC_ROOT) from suts/<name>.env.
+source "$(dirname "$0")/lib/sut_config.sh"
+load_sut || exit 1
 
 echo "[detect_changed_methods] Detecting changed Java source files..."
 echo "[detect_changed_methods] SUT_GIT_DIR=${SUT_GIT_DIR}"

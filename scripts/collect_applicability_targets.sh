@@ -19,6 +19,10 @@ set -euo pipefail
 source "$(dirname "$0")/lib/help.sh"
 maybe_show_help "${1:-}"
 
+# SUT_SRC_ROOT (read by the Python part below) comes from suts/<name>.env.
+source "$(dirname "$0")/lib/sut_config.sh"
+load_sut || exit 1
+
 # collect_applicability_targets.sh
 # Reads added/modified_methods.txt, loads full Java source per method,
 # and produces pipeline-output/applicability-targets.json for smell_applicability_checker.py.
@@ -288,7 +292,7 @@ for entry in entries:
         expected_params = None
     # detect_changed_methods.sh only strips the "sut/byte-buddy" prefix, so entries
     # still carry the module + "src/main/java" segment (e.g. "byte-buddy-dep/src/main/java/...")
-    sut_src_root = os.environ.get("SUT_SRC_ROOT", "sut/byte-buddy")
+    sut_src_root = os.environ["SUT_SRC_ROOT"]   # exported by load_sut
     # Strip inner-class suffix ($Inner) — the source always lives in the outer class file
     file_class_part = class_part.split("$")[0].lstrip("/")
     java_file    = f"{sut_src_root}/{file_class_part}.java"
