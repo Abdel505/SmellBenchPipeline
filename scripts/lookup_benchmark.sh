@@ -36,14 +36,13 @@ maybe_show_help "${1:-}"
 #   0 — found (≥1 result)
 #   1 — not found
 
-MATRIX="data/coverage-matrix.csv"
+# SUT paths (SUT_DATA_DIR, SUT_SRC_ROOT) come from suts/<name>.env.
+source "$(dirname "$0")/lib/sut_config.sh"
+load_sut || exit 2
+MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 
-# Same env var, same default, as update_coverage_matrix.sh's parse_fqn_entry()
-# and collect_applicability_targets.sh — the FQN branch below must build the
-# same java_file path those scripts used to populate the matrix, or lookups
-# never match. Previously hardcoded to "app/src/main/java", which never
-# matched the real "sut/byte-buddy/..." SUT path convention (Update-3 item 8).
-SUT_SRC_ROOT="${SUT_SRC_ROOT:-app/src/main/java}"
+# The FQN branch below must build the same java_file path that
+# update_coverage_matrix.sh stored in the matrix (SUT_SRC_ROOT/…), or lookups never match.
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >&2; }
 

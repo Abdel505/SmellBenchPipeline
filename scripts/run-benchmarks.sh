@@ -23,9 +23,13 @@ source "$(dirname "$0")/lib/help.sh"
 maybe_show_help "${1:-}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BENCH_REPORTS="${ROOT_DIR}/bench-reports"
-OUTFILE="${ROOT_DIR}/data/jmh-result.json"
-BEST_FILE="${ROOT_DIR}/data/best-result.json"
+# SUT paths + per-SUT data/report folders come from suts/<name>.env.
+source "$(dirname "$0")/lib/sut_config.sh"
+load_sut || exit 1
+BENCH_REPORTS="${SUT_REPORTS_DIR}"
+OUTFILE="${SUT_DATA_DIR}/jmh-result.json"
+BEST_FILE="${SUT_DATA_DIR}/best-result.json"
+mkdir -p "${SUT_DATA_DIR}"
 export RUN_AMBER="${RUN_AMBER:-1}"
 
 # --- Pin a Gradle-8.8-compatible JDK ---
@@ -108,7 +112,7 @@ AMBER_INCLUDE_LABEL=""
 if [[ -n "${FILTER_ARG}" || -n "${ENV_INCLUDE}" ]]; then
   export AMBER_INCLUDE="${FILTER_ARG:-${ENV_INCLUDE}}"
 else
-  MATRIX_FOR_FILTER="${ROOT_DIR}/data/coverage-matrix.csv"
+  MATRIX_FOR_FILTER="${SUT_DATA_DIR}/coverage-matrix.csv"
   DERIVED_INCLUDE=""
   if [[ -f "${MATRIX_FOR_FILTER}" && -s "${MATRIX_FOR_FILTER}" ]]; then
     DERIVED_INCLUDE="$(awk -F'|' '
@@ -346,7 +350,7 @@ if [[ -n "${AMBER_INCLUDE_LABEL:-}" ]]; then
   DASHBOARD_TEST="${AMBER_INCLUDE_LABEL}"
 elif [[ -n "${AMBER_INCLUDE:-}" ]]; then
   DASHBOARD_TEST="${AMBER_INCLUDE%%.*}"
-  MATRIX="${ROOT_DIR}/data/coverage-matrix.csv"
+  MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
   if [[ -f "${MATRIX}" ]]; then
     DASHBOARD_PROD="$(awk -F'|' -v bench="${DASHBOARD_TEST}" '
       { gsub(/ /, "", $1); gsub(/ /, "", $3);

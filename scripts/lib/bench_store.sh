@@ -1,11 +1,13 @@
 #!/bin/bash
 # scripts/lib/bench_store.sh — durable copy of generated benchmarks.
 # Generated benchmarks are untracked in the SUT checkout (a fresh clone, e.g. in CI, has none),
-# so the pipeline repo keeps them in benchmarks/, with the same package layout.
+# so the pipeline repo keeps them in benchmarks/<sut>/ (SUT_BENCH_STORE), with the same package layout.
 # Not meant to be executed directly: `source` it.
 
 _BS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BENCH_STORE="${_BS_ROOT}/benchmarks"
+source "$(dirname "${BASH_SOURCE[0]}")/sut_config.sh"
+load_sut || return 1
+BENCH_STORE="${SUT_BENCH_STORE}"
 _BS_SUT="${_BS_ROOT}/sut/byte-buddy"
 _BS_SRC="byte-buddy-benchmark/src/main/java"   # relative to the SUT root
 
@@ -14,7 +16,7 @@ bench_store_pull() {
   [[ -d "$BENCH_STORE" ]] || return 0
   mkdir -p "${_BS_SUT}/${_BS_SRC}"
   cp -R "${BENCH_STORE}/." "${_BS_SUT}/${_BS_SRC}/"
-  echo "[bench_store] Restored $(find "$BENCH_STORE" -name '*.java' | wc -l | tr -d ' ') file(s) from benchmarks/"
+  echo "[bench_store] Restored $(find "$BENCH_STORE" -name '*.java' | wc -l | tr -d ' ') file(s) from benchmarks/${SUT_NAME}"
 }
 
 # SUT -> store: mirror every generated file (= untracked .java in the SUT's benchmark module),
@@ -34,5 +36,5 @@ bench_store_push() {
     mkdir -p "${BENCH_STORE}/$(dirname "$rel")"
     cp "${_BS_SUT}/${f}" "${BENCH_STORE}/${rel}"
   done <<< "$files"
-  echo "[bench_store] Saved $(wc -l <<< "$files" | tr -d ' ') file(s) to benchmarks/"
+  echo "[bench_store] Saved $(wc -l <<< "$files" | tr -d ' ') file(s) to benchmarks/${SUT_NAME}"
 }

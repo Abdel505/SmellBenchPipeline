@@ -36,10 +36,11 @@ SMELLY_FILE="${1:-pipeline-output/smelly_methods.txt}"
 DELETED_FILE="${2:-pipeline-output/deleted_methods.txt}"
 METHOD="$(echo "${METHOD:-}" | xargs)"
 
-SUT_SRC_ROOT="${SUT_SRC_ROOT:-app/src/main/java}"
-
-MATRIX="data/coverage-matrix.csv"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# SUT paths (SUT_SRC_ROOT, SUT_DATA_DIR) come from suts/<name>.env.
+source "${SCRIPT_DIR}/lib/sut_config.sh"
+load_sut || exit 1
+MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 source "${SCRIPT_DIR}/lib/bench_naming.sh"
 
 # Restore stored benchmarks first (fresh SUT clone has none); generate_benchmark.sh skips its own pull.
@@ -188,7 +189,7 @@ handle_deleted() {
     log "  [OK] Removed row for ${method}"
 
     # Remove from best-result.json (persistent — not overwritten by next run)
-    local best_file="data/best-result.json"
+    local best_file="${SUT_DATA_DIR}/best-result.json"
     if [[ -f "$best_file" ]]; then
         # JMH names results "<benchmark package>.<class>.<method>", and the
         # benchmark package is the production package (bench_package_for).

@@ -22,11 +22,10 @@ app/bin/
 !ju-to-jmh/*.jar
 
 # Raw JMH output of one run (CI: kept in the run artifact).
-# Tracked on purpose (committed by CI): benchmarks/, bench-reports/, pipeline-output/,
-# data/coverage-matrix.csv, data/best-result.json.
-data/jmh-result.json
-!bench-reports/amber/.gitkeep
-!bench-reports/standard/.gitkeep
+# Tracked on purpose (committed by CI), one folder per SUT: benchmarks/<sut>/, bench-reports/<sut>/,
+# pipeline-output/, data/<sut>/coverage-matrix.csv, data/<sut>/best-result.json.
+data/*/jmh-result.json
+data/jmh-result.json~
 #smelly_methods.txt
 #clean_methods.txt
 #added_methods.txt
