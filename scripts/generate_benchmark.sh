@@ -50,7 +50,7 @@ esac
 compile_bench_module() {
   case "${SUT_BUILD_TOOL}" in
     maven)  (cd "${SUT_GIT_DIR}" && "$MVNW" -q ${SUT_BENCH_MODULE:+-pl "${SUT_BENCH_MODULE}"} -am compile) ;;
-    gradle) (cd "${SUT_GIT_DIR}" && "$GRADLEW" -q "${SUT_BENCH_MODULE:+:${SUT_BENCH_MODULE}}:compileJava") ;;
+    gradle) (cd "${SUT_GIT_DIR}" && "$GRADLEW" -q "${SUT_BENCH_MODULE:+:${SUT_BENCH_MODULE//\//:}}:compileJava") ;;
     *)      echo "compile_bench_module: SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' can't compile benchmarks (maven|gradle)"; return 1 ;;
   esac
 }

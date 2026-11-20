@@ -73,7 +73,7 @@ for m in "${MODULES[@]}"; do [[ "$m" == *bench* ]] && { BENCH_MODULE="$m"; break
 # --- Build command + classes dir per tool ---
 case "$TOOL" in
   maven)  BUILD_CMD="-q ${MODULE:+-pl ${MODULE} -am }compile"; CLASSES="${MODULE:+${MODULE}/}target/classes" ;;
-  gradle) BUILD_CMD="-q ${MODULE:+:${MODULE}}:compileJava";    CLASSES="${MODULE:+${MODULE}/}build/classes/java/main" ;;
+  gradle) BUILD_CMD="-q ${MODULE:+:${MODULE//\//:}}:compileJava"; CLASSES="${MODULE:+${MODULE}/}build/classes/java/main" ;;
   *)      BUILD_CMD="";                                       CLASSES="${MODULE:+${MODULE}/}classes" ;;
 esac
 
@@ -90,19 +90,21 @@ HELPER_PKG="${pkg:+${pkg}.}benchmark"
 
 # --- Write config + per-SUT folders ---
 mkdir -p suts "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"
-cat > "$CFG" <<CFG
-# SUT config: ${NAME}. Written by scripts/add_sut.sh — check it, then: SUT=${NAME} source sut.env
-# Paths are relative to the SUT root (sut/${NAME}/).
-SUT_NAME=${NAME}
-SUT_REPO_URL=${URL}
-SUT_BRANCH=${BRANCH}
-SUT_MODULE=${MODULE}
-SUT_BENCH_MODULE=${BENCH_MODULE}
-SUT_BUILD_TOOL=${TOOL}
-SUT_BUILD_CMD='${BUILD_CMD}'
-SUT_CLASSES_DIR=${CLASSES}
-SUT_BENCH_HELPER_PKG=${HELPER_PKG}
-CFG
+# Every value is shell-quoted (printf %q), so spaces and shell characters (& # $ ...) survive sourcing.
+q() { printf %q "$1"; }
+{
+  echo "# SUT config: ${NAME}. Written by scripts/add_sut.sh — check it, then: SUT=${NAME} source sut.env"
+  echo "# Paths are relative to the SUT root (sut/${NAME}/)."
+  echo "SUT_NAME=$(q "$NAME")"
+  echo "SUT_REPO_URL=$(q "$URL")"
+  echo "SUT_BRANCH=$(q "$BRANCH")"
+  echo "SUT_MODULE=$(q "$MODULE")"
+  echo "SUT_BENCH_MODULE=$(q "$BENCH_MODULE")"
+  echo "SUT_BUILD_TOOL=$(q "$TOOL")"
+  echo "SUT_BUILD_CMD=$(q "$BUILD_CMD")"
+  echo "SUT_CLASSES_DIR=$(q "$CLASSES")"
+  echo "SUT_BENCH_HELPER_PKG=$(q "$HELPER_PKG")"
+} > "$CFG"
 
 echo "[addsut] Wrote ${CFG}:"
 sed -n 's/^SUT_/  SUT_/p' "$CFG"

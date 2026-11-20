@@ -5,7 +5,7 @@ source scripts/tests/lib_assert.sh
 unset SUT SUT_NAME
 
 TMP="$(mktemp -d)"
-NAMES=(zz-acme-single zz-acme-multi zz-acme-gradle zz-acme-jpms)
+NAMES=(zz-acme-single zz-acme-multi zz-acme-gradle zz-acme-jpms zz-acme-space zz-acme-gnest)
 cleanup() { rm -rf "$TMP"; for n in "${NAMES[@]}"; do rm -rf "sut/$n" "suts/$n.env" "data/$n" "benchmarks/$n" "bench-reports/$n"; done; }
 trap cleanup EXIT
 
@@ -57,6 +57,17 @@ echo 'module acme {}' > "$TMP/zz-acme-jpms/src/main/java/module-info.java"
 git -C "$TMP/zz-acme-jpms" add -A && git -C "$TMP/zz-acme-jpms" -c user.name=t -c user.email=t@t commit -qm jpms
 bash scripts/add_sut.sh "$TMP/zz-acme-jpms" >/dev/null 2>&1
 assert_eq org.acme.benchmark "$(cfg zz-acme-jpms SUT_BENCH_HELPER_PKG)" "module-info.java ignored for top package"
+
+# Values with spaces / shell characters are written quoted, so the config sources cleanly.
+mkdir -p "$TMP/my repo & co"
+make_repo "my repo & co/zz-acme-space" main pom.xml .
+bash scripts/add_sut.sh "$TMP/my repo & co/zz-acme-space" zz-acme-space >/dev/null 2>&1
+assert_eq "$TMP/my repo & co/zz-acme-space" "$(cfg zz-acme-space SUT_REPO_URL)" "URL with spaces and & kept verbatim"
+
+# Nested Gradle module: task path uses ':' between folders (libs/core -> :libs:core).
+make_repo zz-acme-gnest main build.gradle libs/core libs/util
+bash scripts/add_sut.sh "$TMP/zz-acme-gnest" --module libs/core >/dev/null 2>&1
+assert_eq "-q :libs:core:compileJava" "$(cfg zz-acme-gnest SUT_BUILD_CMD)" "nested gradle task path"
 
 # The generated config loads cleanly.
 assert_eq zz-acme-gradle "$(bash -c 'source scripts/lib/sut_config.sh && load_sut zz-acme-gradle && echo $SUT_NAME' 2>/dev/null)" "load_sut reads the new config"
