@@ -32,3 +32,19 @@ source scripts/lib/sut_config.sh
   assert_contains "$out" "unknown SUT 'nope'" "unknown SUT message"
   assert_contains "$out" "byte-buddy" "lists available SUTs"
   finish ) || exit 1
+
+# Copied config whose SUT_NAME wasn't edited: the file name wins, data goes to data/<file name>/.
+# Switching SUTs in one shell: values the new config leaves out are cleared, not inherited.
+( unset SUT SUT_NAME
+  trap 'rm -f suts/zz-copy.env suts/zz-bare.env' EXIT
+  sed 's/^SUT_NAME=.*/SUT_NAME=byte-buddy/' suts/byte-buddy.env > suts/zz-copy.env
+  printf '%s
+' "SUT_BUILD_TOOL=none" > suts/zz-bare.env
+  load_sut zz-copy 2>/dev/null
+  assert_eq zz-copy "$SUT_NAME" "file name wins over SUT_NAME inside the file"
+  assert_contains "$SUT_DATA_DIR" "/data/zz-copy" "data dir follows the file name"
+  load_sut byte-buddy 2>/dev/null; load_sut zz-bare 2>/dev/null
+  assert_eq "" "$SUT_REPO_URL" "SUT_REPO_URL not inherited from previous SUT"
+  assert_eq "" "$SUT_BRANCH" "SUT_BRANCH not inherited from previous SUT"
+  assert_eq "" "$(declare -F sut_extra_cp)" "sut_extra_cp not inherited"
+  finish ) || exit 1

@@ -13,11 +13,15 @@ load_sut() {
     return 1
   fi
 
-  # Reset optional values so a previous SUT's settings never leak into this one.
-  SUT_MODULE=""; SUT_BENCH_MODULE=""; SUT_BENCH_HELPER_PKG=""; SUT_BUILD_CMD=""; SUT_CLASSES_DIR=""
+  # Reset every config value so a previous SUT's settings never leak into this one.
+  SUT_REPO_URL=""; SUT_BRANCH=""; SUT_MODULE=""; SUT_BENCH_MODULE=""; SUT_BUILD_TOOL=""
+  SUT_BUILD_CMD=""; SUT_CLASSES_DIR=""; SUT_BENCH_HELPER_PKG=""
   unset -f sut_extra_cp 2>/dev/null
   # shellcheck source=/dev/null
   source "$cfg"
+  # The file name is the SUT's identity (a copied config may still carry the old SUT_NAME).
+  [[ "${SUT_NAME:-}" == "$name" ]] || echo "[sut_config] note: ${cfg##*/} says SUT_NAME=${SUT_NAME:-<unset>}; using '${name}'" >&2
+  SUT_NAME="$name"
 
   local src="${SUT_MODULE:+${SUT_MODULE}/}src/main/java"
   export SUT_NAME SUT_REPO_URL SUT_BRANCH SUT_MODULE SUT_BENCH_MODULE \
