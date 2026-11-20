@@ -6,7 +6,11 @@ unset SUT SUT_NAME SUT_GIT_DIR SUT_SRC_ROOT SUT_SRC_FILTER SUT_SRC_STRIP
 
 NAME=zz-test-t7
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP" "sut/${NAME}" "suts/${NAME}.env" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"; git checkout -q -- pipeline-output 2>/dev/null' EXIT
+# detect/collect write into pipeline-output/: back the whole folder up (tracked AND untracked
+# files) and put it back exactly as it was, so the user's real outputs are never touched.
+mkdir -p "$TMP/po-backup" && cp -a pipeline-output/. "$TMP/po-backup/" 2>/dev/null
+restore() { rm -rf pipeline-output && mkdir -p pipeline-output && cp -a "$TMP/po-backup/." pipeline-output/; }
+trap 'restore; rm -rf "$TMP" "sut/${NAME}" "suts/${NAME}.env" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"' EXIT
 mkdir -p "sut/${NAME}/core/src/main/java/org/acme"
 printf '%s\n' 'package org.acme;' 'public class App {' '    public int twice(int a) { return a * 2; }' '}' \
   > "sut/${NAME}/core/src/main/java/org/acme/App.java"
