@@ -180,8 +180,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           # State + reports, so results are browsable on GitHub (never "git add .").
-          git add "data/${SUT_NAME}/coverage-matrix.csv" "data/${SUT_NAME}/best-result.json" \
-                  "benchmarks/${SUT_NAME}/" "bench-reports/${SUT_NAME}/" pipeline-output/
+          bash scripts/ci_stage_results.sh   # only paths that exist (a new SUT has none yet)
           git diff --cached --quiet || \
             git commit -m "chore: update ${SUT_NAME} benchmark results [skip ci]"
           git push origin HEAD:${{ github.ref_name }}
