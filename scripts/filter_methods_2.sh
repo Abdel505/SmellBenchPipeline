@@ -1,8 +1,8 @@
 #!/bin/bash
 #: Usage: bash scripts/filter_methods_2.sh                  (shortcut: filter)
-#: Splits pipeline-output/applicability-results.json into
-#:   pipeline-output/smelly_methods.txt  (>=1 smell family applies)
-#:   pipeline-output/clean_methods.txt   (no smell family applies)
+#: Splits pipeline-output/<sut>/applicability-results.json into
+#:   pipeline-output/<sut>/smelly_methods.txt  (>=1 smell family applies)
+#:   pipeline-output/<sut>/clean_methods.txt   (no smell family applies)
 #:
 #: Commands:
 #:   filter                 # run after: smells
@@ -13,7 +13,7 @@ source "$(dirname "$0")/lib/help.sh"
 maybe_show_help "${1:-}"
 
 # filter_methods_2.sh
-# Reads applicability check results from pipeline-output/applicability-results.json
+# Reads applicability check results from pipeline-output/<sut>/applicability-results.json
 # (written by smell_applicability_checker.py) and splits methods into
 # smelly_methods.txt / clean_methods.txt based on the "applicable_families" field.
 #
@@ -22,22 +22,24 @@ maybe_show_help "${1:-}"
 #   bash scripts/filter_methods_2.sh
 #
 # Inputs:
-#   pipeline-output/applicability-results.json — written by smell_applicability_checker.py
+#   pipeline-output/<sut>/applicability-results.json — written by smell_applicability_checker.py
 # Outputs:
-#   pipeline-output/smelly_methods.txt  — methods with at least one applicable family
-#   pipeline-output/clean_methods.txt   — methods with no applicable family
+#   pipeline-output/<sut>/smelly_methods.txt  — methods with at least one applicable family
+#   pipeline-output/<sut>/clean_methods.txt   — methods with no applicable family
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT_DIR}/scripts/lib/sut_config.sh"
+load_sut || exit 1
 
-APPLICABILITY_JSON="${ROOT_DIR}/pipeline-output/applicability-results.json"
-ADDED_METHODS="${ROOT_DIR}/pipeline-output/added_methods.txt"
-MODIFIED_METHODS="${ROOT_DIR}/pipeline-output/modified_methods.txt"
-SMELLY_OUT="${ROOT_DIR}/pipeline-output/smelly_methods.txt"
-CLEAN_OUT="${ROOT_DIR}/pipeline-output/clean_methods.txt"
+APPLICABILITY_JSON="${SUT_OUTPUT_DIR}/applicability-results.json"
+ADDED_METHODS="${SUT_OUTPUT_DIR}/added_methods.txt"
+MODIFIED_METHODS="${SUT_OUTPUT_DIR}/modified_methods.txt"
+SMELLY_OUT="${SUT_OUTPUT_DIR}/smelly_methods.txt"
+CLEAN_OUT="${SUT_OUTPUT_DIR}/clean_methods.txt"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [filter_methods_2] $*"; }
 
-mkdir -p "${ROOT_DIR}/pipeline-output"
+mkdir -p "${SUT_OUTPUT_DIR}"
 
 # ---------------------------------------------------------------------------
 # Split smelly / clean from applicability-results.json

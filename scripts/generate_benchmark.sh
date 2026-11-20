@@ -141,9 +141,9 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 source "${ROOT_DIR}/scripts/lib/benchmark_validation.sh"
 
 # Rejected attempts are kept for inspection instead of being lost: the file is
-# copied to pipeline-output/rejected-benchmarks/ (outside the Maven module, so
+# copied to pipeline-output/<sut>/rejected-benchmarks/ (outside the Maven module, so
 # it is never compiled) before being removed from the benchmark module.
-REJECTED_DIR="${ROOT_DIR}/pipeline-output/rejected-benchmarks"
+REJECTED_DIR="${SUT_OUTPUT_DIR}/rejected-benchmarks"
 reject_target() {
   local reason="$1"
   mkdir -p "$REJECTED_DIR"

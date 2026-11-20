@@ -10,7 +10,7 @@
 #:   METHOD='load(ClassLoader,Map)' matrix    # only that method (deleted ones skipped)
 #:   matrix my_smelly.txt my_deleted.txt      # custom input files
 #:
-#: Defaults: pipeline-output/smelly_methods.txt, pipeline-output/deleted_methods.txt
+#: Defaults: pipeline-output/<sut>/smelly_methods.txt, pipeline-output/<sut>/deleted_methods.txt
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
@@ -23,8 +23,8 @@ maybe_show_help "${1:-}"
 # Usage:
 #   update_coverage_matrix.sh [smelly_file] [deleted_file]
 #
-#   smelly_file  : lines in "java_file | method" format  (default: pipeline-output/smelly_methods.txt)
-#   deleted_file : lines in FQN format                   (default: pipeline-output/deleted_methods.txt)
+#   smelly_file  : lines in "java_file | method" format  (default: pipeline-output/<sut>/smelly_methods.txt)
+#   deleted_file : lines in FQN format                   (default: pipeline-output/<sut>/deleted_methods.txt)
 #
 # METHOD: optional exact method signature from smelly_file, e.g. "load(ClassLoader,Map)".
 #         Only that method is processed, and deleted methods are skipped.
@@ -32,14 +32,14 @@ maybe_show_help "${1:-}"
 # MODIFIED uses atomic backup-then-swap to preserve old state on generation failure.
 # Each method gets its own benchmark file: ${CLASS_NAME}Benchmark_${method}.java
 
-SMELLY_FILE="${1:-pipeline-output/smelly_methods.txt}"
-DELETED_FILE="${2:-pipeline-output/deleted_methods.txt}"
 METHOD="$(echo "${METHOD:-}" | xargs)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # SUT paths (SUT_SRC_ROOT, SUT_DATA_DIR) come from suts/<name>.env.
 source "${SCRIPT_DIR}/lib/sut_config.sh"
 load_sut || exit 1
+SMELLY_FILE="${1:-${SUT_OUTPUT_DIR}/smelly_methods.txt}"
+DELETED_FILE="${2:-${SUT_OUTPUT_DIR}/deleted_methods.txt}"
 MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 source "${SCRIPT_DIR}/lib/bench_naming.sh"
 

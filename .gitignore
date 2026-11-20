@@ -23,7 +23,7 @@ app/bin/
 
 # Raw JMH output of one run (CI: kept in the run artifact).
 # Tracked on purpose (committed by CI), one folder per SUT: benchmarks/<sut>/, bench-reports/<sut>/,
-# pipeline-output/, data/<sut>/coverage-matrix.csv, data/<sut>/best-result.json.
+# pipeline-output/<sut>/, data/<sut>/coverage-matrix.csv, data/<sut>/best-result.json.
 data/*/jmh-result.json
 data/jmh-result.json~
 #smelly_methods.txt

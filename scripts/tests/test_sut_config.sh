@@ -16,6 +16,7 @@ source scripts/lib/sut_config.sh
   assert_contains "$SUT_DATA_DIR" "/data/byte-buddy" "SUT_DATA_DIR"
   assert_contains "$SUT_BENCH_STORE" "/benchmarks/byte-buddy" "SUT_BENCH_STORE"
   assert_contains "$SUT_REPORTS_DIR" "/bench-reports/byte-buddy" "SUT_REPORTS_DIR"
+  assert_contains "$SUT_OUTPUT_DIR" "/pipeline-output/byte-buddy" "SUT_OUTPUT_DIR"
   assert_eq byte-buddy-benchmark "$SUT_BENCH_MODULE" "SUT_BENCH_MODULE"
   finish ) || exit 1
 

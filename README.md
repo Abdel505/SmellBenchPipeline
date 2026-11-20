@@ -59,11 +59,11 @@ Results never mix: each repo uses `data/<name>/`, `benchmarks/<name>/` and `benc
 
 ## Running the pipeline
 
-Run the steps in order. Each one reads the previous step's output from `pipeline-output/`.
+Run the steps in order. Each one reads the previous step's output from `pipeline-output/<sut>/`.
 
 | Step | Shortcut | What it does | Output |
 |---|---|---|---|
-| 1 | `detect` | Lists methods changed in the SUT's last commit (HEAD~1..HEAD) | `pipeline-output/*_methods.txt` |
+| 1 | `detect` | Lists methods changed in the SUT's last commit (HEAD~1..HEAD) | `pipeline-output/<sut>/*_methods.txt` |
 | 2 | `collect` | Extracts the source code of those methods | `applicability-targets.json` |
 | 3 | `smells` | Asks the LLM which smells apply | `applicability-results.json` |
 | 4 | `filter` | Splits methods into smelly / clean | `smelly_methods.txt`, `clean_methods.txt` |
@@ -125,7 +125,7 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 | 2. `benchmarks` | runs the benchmark of the **first coverage-matrix entry** with plain JMH, then commits the results |
 
 When CI finishes, a bot commits the results to `main`, with `[skip ci]` in the message so the commit doesn't start another run:
-`data/<sut>/coverage-matrix.csv`, `data/<sut>/best-result.json`, `benchmarks/<sut>/`, `bench-reports/<sut>/`, `pipeline-output/`.
+`data/<sut>/coverage-matrix.csv`, `data/<sut>/best-result.json`, `benchmarks/<sut>/`, `bench-reports/<sut>/`, `pipeline-output/<sut>/`.
 You can browse them directly on GitHub.
 
 Keys are stored as **repository secrets**, never in the code.
@@ -149,7 +149,7 @@ Keys are stored as **repository secrets**, never in the code.
 | `benchmarks/<sut>/` | **All generated benchmarks** (tracked). They're copied into the SUT before each run |
 | `data/<sut>/` | `coverage-matrix.csv` (method → benchmark) and `best-result.json` (baselines) |
 | `bench-reports/<sut>/` | Dashboards and statistics for each run |
-| `pipeline-output/` | Files passed between steps |
+| `pipeline-output/<sut>/` | Files passed between steps, per SUT |
 | `sut/` | The SUT clones, one folder per repo (not tracked) |
 | `sut.env`, `shortcuts.env` | Loads the chosen SUT config + the shortcut commands |
 | `scripts/tests/` | Tests for the scripts: `bash scripts/tests/run_all.sh` |

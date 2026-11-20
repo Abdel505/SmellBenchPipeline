@@ -1,6 +1,6 @@
 #: Usage: python smell-checker/smell_applicability_checker.py   (shortcut: smells)
 #: Asks the LLM which smell families apply to each method in
-#: pipeline-output/applicability-targets.json -> pipeline-output/applicability-results.json
+#: pipeline-output/<sut>/applicability-targets.json -> pipeline-output/<sut>/applicability-results.json
 #:
 #: Needs in .env: LLM_API_KEY, LLM_ENDPOINT (optional LLM_MODEL, default gpt-5)
 #:
@@ -39,11 +39,14 @@ else:
     load_dotenv()
 
 # --- CONFIGURATION ---
-TARGET_JSON_PATH      = "pipeline-output/applicability-targets.json"
+# Per-SUT folder: SUT_OUTPUT_DIR is exported by sut.env / load_sut (and by CI's ci_load_sut.sh).
+OUTPUT_DIR = os.environ.get("SUT_OUTPUT_DIR") or os.path.join(
+    "pipeline-output", os.environ.get("SUT") or os.environ.get("SUT_NAME") or "byte-buddy")
+TARGET_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-targets.json")
 TEMPLATES_JSON_PATH   = "smell-checker/generalized_templates.json"
-OUTPUT_JSON_PATH      = "pipeline-output/applicability-results.json"
-ADDED_METHODS_PATH    = "pipeline-output/added_methods.txt"
-MODIFIED_METHODS_PATH = "pipeline-output/modified_methods.txt"
+OUTPUT_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-results.json")
+ADDED_METHODS_PATH    = os.path.join(OUTPUT_DIR, "added_methods.txt")
+MODIFIED_METHODS_PATH = os.path.join(OUTPUT_DIR, "modified_methods.txt")
 SLEEP_BETWEEN_CALLS = 5
 MAX_RETRIES = 3
 

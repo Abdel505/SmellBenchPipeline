@@ -5,6 +5,6 @@
 set -euo pipefail
 : "${SUT_NAME:?SUT_NAME is not set}"
 for p in "data/${SUT_NAME}/coverage-matrix.csv" "data/${SUT_NAME}/best-result.json" \
-         "benchmarks/${SUT_NAME}/" "bench-reports/${SUT_NAME}/" pipeline-output/; do
+         "benchmarks/${SUT_NAME}/" "bench-reports/${SUT_NAME}/" "pipeline-output/${SUT_NAME}/"; do
   if [[ -e "$p" ]]; then git add -- "$p"; else echo "[ci_stage_results] skip (not created yet): $p"; fi
 done

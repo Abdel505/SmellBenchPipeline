@@ -1,7 +1,7 @@
 #!/bin/bash
 #: Usage: bash scripts/add_sut.sh <git-url> [name] [--module <dir>] [--force]   (shortcut: addsut)
 #: Clones a Java repo into sut/<name>, detects its settings and writes suts/<name>.env,
-#: plus empty data/<name>/, benchmarks/<name>/ and bench-reports/<name>/.
+#: plus empty data/<name>/, benchmarks/<name>/, bench-reports/<name>/ and pipeline-output/<name>/.
 #:
 #: Detected: build tool (pom.xml -> maven, build.gradle[.kts] -> gradle), default branch,
 #: source module (folder holding src/main/java), benchmark module, BenchAccess helper package.
@@ -89,7 +89,7 @@ done
 HELPER_PKG="${pkg:+${pkg}.}benchmark"
 
 # --- Write config + per-SUT folders ---
-mkdir -p suts "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"
+mkdir -p suts "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}" "pipeline-output/${NAME}"
 # Every value is shell-quoted (printf %q), so spaces and shell characters (& # $ ...) survive sourcing.
 q() { printf %q "$1"; }
 {

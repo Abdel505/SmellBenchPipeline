@@ -1,6 +1,6 @@
 # load_sut [name] — load suts/<name>.env and export the SUT_* variables every script uses.
 # Name priority: argument > $SUT > $SUT_NAME (already loaded) > byte-buddy.
-# Derived (absolute) paths: SUT_GIT_DIR, SUT_SRC_ROOT, SUT_DATA_DIR, SUT_BENCH_STORE, SUT_REPORTS_DIR.
+# Derived (absolute) paths: SUT_GIT_DIR, SUT_SRC_ROOT, SUT_DATA_DIR, SUT_BENCH_STORE, SUT_REPORTS_DIR, SUT_OUTPUT_DIR.
 
 # Pipeline root; pwd -W gives C:/... on Git Bash so Windows Python/Java can open the paths.
 _SC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && { pwd -W 2>/dev/null || pwd; })"
@@ -33,6 +33,7 @@ load_sut() {
   export SUT_DATA_DIR="${_SC_ROOT}/data/${SUT_NAME}"
   export SUT_BENCH_STORE="${_SC_ROOT}/benchmarks/${SUT_NAME}"
   export SUT_REPORTS_DIR="${_SC_ROOT}/bench-reports/${SUT_NAME}"
+  export SUT_OUTPUT_DIR="${_SC_ROOT}/pipeline-output/${SUT_NAME}"   # files passed between steps
 
   # Warn only: CI loads the config *before* cloning (it needs SUT_REPO_URL to clone).
   [[ -d "$SUT_GIT_DIR" ]] || echo "[sut_config] note: ${SUT_GIT_DIR} not cloned yet (run: addsut ${SUT_REPO_URL})" >&2

@@ -107,7 +107,7 @@ jobs:
         with:
           name: pipeline-state
           path: |
-            pipeline-output/
+            pipeline-output/${{ env.SUT }}/
             data/${{ env.SUT }}/coverage-matrix.csv
             data/${{ env.SUT }}/best-result.json
             benchmarks/${{ env.SUT }}/
