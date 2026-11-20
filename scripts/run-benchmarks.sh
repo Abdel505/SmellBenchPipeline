@@ -260,10 +260,21 @@ esac
 AMBER_CORE="$(winpath "${ROOT_DIR}/libs/jmh-core-1.37-all.jar")"
 AMBER_PROC="$(winpath "${ROOT_DIR}/libs/jmh-generator-annprocess-1.37-amber.jar")"
 CP="${AMBER_CORE}${SEP}$(winpath "${SUT_DIR}/${SUT_CLASSES_DIR}")"
-# Optional per-SUT extra jars (e.g. byte-buddy's cglib/javassist): sut_extra_cp prints one path per line.
+# Third-party jars the benchmarks need, one path per line:
+#   - sut_extra_cp() from suts/<name>.env when defined (e.g. byte-buddy's cglib/javassist), else
+#   - Maven SUTs: the module's own dependency classpath (dependency:build-classpath).
+source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"
+EXTRA_JARS=""
 if declare -F sut_extra_cp >/dev/null; then
-  while IFS= read -r jar; do [[ -n "$jar" ]] && CP+="${SEP}$(winpath "$jar")"; done < <(sut_extra_cp)
+  EXTRA_JARS="$(sut_extra_cp)"
+elif [[ "${SUT_BUILD_TOOL}" == maven ]]; then
+  echo "[run-benchmarks] Resolving ${SUT_NAME} dependency classpath (mvn dependency:build-classpath)..."
+  EXTRA_JARS="$(maven_dep_cp "${SUT_DIR}" "${SUT_MODULE}" "${MVNW}" "${SEP}")" \
+    || { echo "[run-benchmarks] ERROR: could not resolve the SUT classpath; define sut_extra_cp() in suts/${SUT_NAME}.env" >&2; exit 1; }
+else
+  echo "[run-benchmarks] note: no sut_extra_cp() for ${SUT_BUILD_TOOL} SUT — only SUT classes on the classpath"
 fi
+while IFS= read -r jar; do [[ -n "$jar" ]] && CP+="${SEP}$(winpath "$jar")"; done <<< "${EXTRA_JARS}"
 
 # 2) Compile benchmarks with the AMBER annotation processor (stock one -> "unexpected tag = I").
 #    Fresh output dir each run so no stale BenchmarkList entries survive.
