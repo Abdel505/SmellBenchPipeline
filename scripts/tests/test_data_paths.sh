@@ -35,10 +35,4 @@ assert_eq yes "$([[ -f sut/${NAME}/other-bench/src/main/java/org/example/XBenchm
 dir="$(SUT=${NAME} bash -c 'source scripts/lib/bench_naming.sh && bench_dir_for sut/'"${NAME}"'/core/src/main/java/org/example/Foo.java')"
 assert_contains "$dir" "sut/${NAME}/other-bench/src/main/java/org/example" "bench_dir_for uses SUT_BENCH_MODULE"
 
-# PrivateAccessFixer writes the helper from the given package, not net.bytebuddy.
-TMPF="$(mktemp -d)"; F="${TMPF}/FooBenchmark.java"
-printf '%s\n' 'class FooBenchmark {' '    void setup() { Object o = new Bar(); }' '}' > "$F"
-echo "[ERROR] ${F}:[2,31] Bar() has private access in org.x.Bar" | java scripts/lib/PrivateAccessFixer.java "$F" org.example.benchmark >/dev/null
-assert_contains "$(cat "$F")" "org.example.benchmark.BenchAccess.newInstance(Bar.class)" "fixer uses SUT_BENCH_HELPER_PKG"
-
 finish

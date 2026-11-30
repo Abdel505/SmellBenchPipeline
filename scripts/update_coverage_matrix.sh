@@ -65,14 +65,13 @@ parse_filter_entry() {
     echo "${java_file}|${method}|${type}"
 }
 
-# Parse path entry (com/pipeline/demo/Calculator.add) → echo "java_file|method"
+# Parse an AST entry → echo "java_file|method_id" (split_method_entry in lib/bench_naming.sh):
+#   com/pipeline/demo/Calculator.add(int)       → .../Calculator.java|add(int)
+#   com/pipeline/demo/Calculator$Op.<init>(int) → .../Calculator.java|Op.<init>(int)
 parse_fqn_entry() {
-    local fqn="$1"
-    local method class_path java_file
-    method="${fqn##*.}"
-    class_path="${fqn%.*}"
-    java_file="${SUT_SRC_ROOT}/${class_path}.java"
-    echo "${java_file}|${method}"
+    local parsed
+    parsed="$(split_method_entry "$1")"
+    echo "${SUT_SRC_ROOT}/${parsed%%|*}.java|${parsed#*|}"
 }
 
 # Benchmark class name derived from production class name and method name.

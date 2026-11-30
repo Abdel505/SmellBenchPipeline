@@ -80,14 +80,20 @@ def to_slash_dot_key(file_path, method_sig):
     # (erased types, comma-separated, no spaces; e.g. "bar()" for zero-arg
     # methods). It's appended verbatim/opaquely here, so this key naturally
     # matches the added/modified_methods.txt entries written by
-    # ASTGenerator's extractMethodNameAndParameters(), keeping overloaded
-    # methods distinct instead of colliding on a single key.
+    # ast-generator.jar, keeping overloaded methods distinct instead of
+    # colliding on a single key.
+    #
+    # A method id for a member of a nested class carries the nested class
+    # names ("Bar.run(int)", "Bar$Baz.<init>()"); the AST entry joins them to
+    # the file's class with "$": "com/x/Foo$Bar.run(int)". Constructors are
+    # "<init>". Same rule as method_entry_key in scripts/lib/bench_naming.sh.
     p = file_path.replace("\\", "/")
     if "/main/java/" in p:
         p = p.split("/main/java/", 1)[1]
     if p.endswith(".java"):
         p = p[:-5]
-    return f"{p}.{method_sig}"
+    joiner = "$" if "." in method_sig.split("(", 1)[0] else "."
+    return f"{p}{joiner}{method_sig}"
 
 added_set    = load_set(added_in)
 modified_set = load_set(modified_in)

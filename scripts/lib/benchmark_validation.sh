@@ -33,8 +33,11 @@ strip_comments_and_strings() {
           two = substr(text, i, 2)
           if (two == "//") { state = "line_comment"; i += 2; continue }
           if (two == "/*") { state = "block_comment"; i += 2; continue }
-          if (ch == "\"")  { state = "string"; out = out " "; i++; continue }
-          if (ch == sq)    { state = "char";   out = out " "; i++; continue }
+          # The quotes themselves are kept (only the contents are blanked), so a
+          # literal argument still counts as an argument and still reads as a
+          # String/char: foo("x") -> foo("   "), not foo(     ).
+          if (ch == "\"")  { state = "string"; out = out "\""; i++; continue }
+          if (ch == sq)    { state = "char";   out = out sq;   i++; continue }
           out = out ch; i++; continue
         }
         if (state == "line_comment") {
@@ -48,12 +51,12 @@ strip_comments_and_strings() {
         }
         if (state == "string") {
           if (ch == "\\") { out = out "  "; i += 2; continue }
-          if (ch == "\"") { out = out " "; i++; state = "normal"; continue }
+          if (ch == "\"") { out = out "\""; i++; state = "normal"; continue }
           out = out (ch == "\n" ? "\n" : " "); i++; continue
         }
         if (state == "char") {
           if (ch == "\\") { out = out "  "; i += 2; continue }
-          if (ch == sq)    { out = out " "; i++; state = "normal"; continue }
+          if (ch == sq)    { out = out sq; i++; state = "normal"; continue }
           out = out (ch == "\n" ? "\n" : " "); i++; continue
         }
       }
@@ -564,10 +567,25 @@ _bv_body_calls_target() {
       done < <(split_args "$block")
     fi
 
-    [[ ${#call_args[@]} -ne ${#expected_params[@]} ]] && continue
+    # Varargs: the method id writes "Object..." as "Object[]", and a varargs call
+    # may pass any number of trailing arguments (or one array). So when the last
+    # parameter is an array, a call with a different argument count still
+    # matches if it passes at least the fixed parameters; only those are
+    # type-checked. (The benchmark already compiled, so a real, non-varargs
+    # array parameter can't be called with the wrong count.)
+    local n_expected=${#expected_params[@]} n_checked
+    n_checked=$n_expected
+    if [[ ${#call_args[@]} -ne $n_expected ]]; then
+      if (( n_expected > 0 )) && [[ "${expected_params[$((n_expected - 1))]}" == *"[]" ]] \
+         && (( ${#call_args[@]} >= n_expected - 1 )); then
+        n_checked=$((n_expected - 1))
+      else
+        continue
+      fi
+    fi
 
     local all_ok=1 i resolved
-    for ((i = 0; i < ${#expected_params[@]}; i++)); do
+    for ((i = 0; i < n_checked; i++)); do
       resolved="$(resolve_arg_type "$clean_file" "${call_args[$i]}" "$sut_file")"
       if ! types_compatible "$resolved" "${expected_params[$i]}"; then
         all_ok=0

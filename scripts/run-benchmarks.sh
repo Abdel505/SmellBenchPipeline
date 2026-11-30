@@ -505,7 +505,9 @@ fi
 # --- Update best-result.json (per-benchmark) ---
 # Runs LAST so bootstrap and compare both read the old best as a stable reference.
 # New method    → no history → current becomes best automatically
-# Existing, MATCH        → keep whichever has the lower score (faster)
+# Existing, MATCH        → keep whichever is faster: the HIGHER score for throughput
+#                          (thrpt, ops/time), the LOWER score for the other modes
+#                          (avgt, sample, ss: time/op)
 # Existing, CONFIG_MISMATCH → refused: baseline left untouched (see task 5 guard above)
 # Existing, REBASELINED    → unconditional replace: score comparison would itself be unsound
 # Deleted       → already removed from best by handle_deleted before this run
@@ -516,7 +518,21 @@ def score(entry):
     try:
         return float(entry["primaryMetric"]["score"])
     except Exception:
-        return float("inf")
+        return None
+
+def is_faster(new, old):
+    """True if result `new` is better than the stored best `old`.
+    Throughput (thrpt) counts operations per time unit, so higher is better;
+    every other JMH mode measures time per operation, so lower is better.
+    A missing/unreadable score never wins, and always loses to a real one."""
+    new_score, old_score = score(new), score(old)
+    if new_score is None:
+        return False
+    if old_score is None:
+        return True
+    if new.get("mode") == "thrpt":
+        return new_score > old_score
+    return new_score < old_score
 
 curr_path, best_path, pipeline_sha, verdicts_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 
@@ -567,7 +583,7 @@ for entry in curr:
     if k not in best_map:
         best_map[k] = dict(entry)
         added += 1
-    elif score(entry) < score(best_map[k]):
+    elif is_faster(entry, best_map[k]):
         best_map[k] = dict(entry)
         updated += 1
     else:

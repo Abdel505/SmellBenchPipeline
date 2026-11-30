@@ -27,8 +27,16 @@ load_sut || exit 1
 # Reads added/modified_methods.txt, loads full Java source per method,
 # and produces pipeline-output/<sut>/applicability-targets.json for smell_applicability_checker.py.
 #
-# Input format (per line):  com/pipeline/demo/StringUtils.joinWithSeparator
-# Output: pipeline-output/<sut>/applicability-targets.json
+# Input format (per line, from ast-generator.jar):
+#   com/pipeline/demo/StringUtils.join(String,Object[])       method (varargs/arrays as [])
+#   com/pipeline/demo/StringUtils.<init>(int)                 constructor
+#   com/pipeline/demo/StringUtils$Cache.get(String)           member of a nested class
+# Each member is looked up in its own class, by parameter types. A member that is
+# not found, or has no body (abstract/interface), is skipped with a warning; the
+# whole file is never sent in its place.
+# Output: pipeline-output/<sut>/applicability-targets.json, keyed by source file,
+# method ids as in split_method_entry (scripts/lib/bench_naming.sh): "get(String)" →
+# "Cache.get(String)" for the nested one, "<init>(int)" for the constructor.
 #
 # METHOD_SCOPE: added | modified | both (default: both) — selects which change
 # lists feed the pipeline. Deleted methods are not affected (handled by
@@ -94,13 +102,22 @@ ENTRIES="$(printf '%s\n' "${entries[@]}")" python - <<'PYEOF'
 import json, os, re
 
 def _simple_type_name(type_text):
-    """Erase generics/array suffixes/package qualification down to a bare type
-    name, e.g. "java.util.List<String>" -> "List" -- mirrors the erasure
-    convention ASTGenerator.java's eraseGenerics() uses when building the
-    parameter-qualified identifiers this script receives (see Update-3 item 4)."""
-    t = re.sub(r"<.*>", "", type_text)
-    t = t.replace("[]", "").strip()
-    return t.rsplit(".", 1)[-1]
+    """Reduce a declared parameter type to the form ast-generator.jar writes
+    (tools/ast-generator/): annotations and generics removed, package/outer
+    qualification dropped, array "[]" kept, e.g.
+    "java.util.Map.Entry<K, V>[]" -> "Entry[]", "@Nullable String" -> "String"."""
+    t = re.sub(r"@[\w.]+(\s*\([^)]*\))?", "", type_text)
+    while True:                                   # erase nested generics, innermost first
+        erased = re.sub(r"<[^<>]*>", "", t)
+        if erased == t:
+            break
+        t = erased
+    t = re.sub(r"\s+", "", t)
+    dims = ""
+    while t.endswith("[]"):
+        dims += "[]"
+        t = t[:-2]
+    return t.rsplit(".", 1)[-1] + dims
 
 
 def _count_params_regex(lines, method_idx):
@@ -166,16 +183,55 @@ def _extract_method_windows_regex(lines, method_name, context_before=15, expecte
     return windows
 
 
-def extract_method_windows(lines, method_name, context_before=15, expected_params=None):
-    """Extract implementation(s) of method_name using tree-sitter AST. When
-    expected_params (a list of erased simple type names, e.g. ["int", "String"]
-    for an identifier like "doWork(int,String)") is given, only the overload
-    whose declared parameter types match are returned -- otherwise every
-    overload sharing the bare name would be concatenated into one snippet,
-    handing the applicability checker unrelated overloads alongside the one
-    that actually changed (see Update-3 item 8).
-    Each window includes: package + imports + enclosing class line + full method body.
-    Falls back to regex if tree-sitter-java is not installed or parsing fails."""
+TYPE_DECLARATIONS = ("class_declaration", "interface_declaration", "enum_declaration",
+                     "record_declaration", "annotation_type_declaration")
+TYPE_BODIES = ("class_body", "interface_body", "enum_body", "enum_body_declarations",
+               "annotation_type_body")
+
+
+def _param_types(params_node):
+    """Simple type names of a formal_parameters node, in the ast-generator form:
+    arrays keep "[]" (also C-style "String args[]"), varargs "Object..." -> "Object[]"."""
+    types = []
+    if params_node is None:
+        return types
+    for p in params_node.children:
+        if p.type == "formal_parameter":
+            type_node = p.child_by_field_name("type")
+            if type_node is None:
+                continue
+            name = _simple_type_name(type_node.text.decode("utf-8"))
+            dims = p.child_by_field_name("dimensions")
+            if dims is not None:
+                name += "[]" * dims.text.decode("utf-8").count("[")
+            types.append(name)
+        elif p.type == "spread_parameter":
+            # (modifiers) <type> ... <declarator> -- the grammar has no "type" field here
+            type_node = next((c for c in p.children if c.is_named
+                              and c.type not in ("modifiers", "variable_declarator")), None)
+            if type_node is not None:
+                types.append(_simple_type_name(type_node.text.decode("utf-8")) + "[]")
+    return types
+
+
+def extract_method_windows(lines, method_name, context_before=15, expected_params=None,
+                           owner=None, member=None):
+    """Extract the implementation(s) of one member using the tree-sitter AST.
+
+    owner: the class path inside the file, e.g. ["Foo"] or ["Foo", "Bar"] for Foo.Bar.
+           Only members declared directly in that class are considered, so a
+           method of a nested class is never mixed up with a same-named one
+           elsewhere in the file (None = any class, the old behaviour).
+    member: the method name, or "<init>" for a constructor (incl. a compact
+           record constructor, whose parameters are the record components).
+    expected_params: erased simple type names, e.g. ["int", "String[]"] for
+           "doWork(int,String[])". Only the overload with exactly these types is
+           returned -- otherwise every overload sharing the bare name would be
+           concatenated into one snippet (see Update-3 item 8).
+    Members without a body (abstract or interface methods) are skipped.
+    Each window: package + imports + enclosing class line + the full member.
+    Falls back to regex (by name only) if tree-sitter-java is missing or parsing fails."""
+    member = member or method_name
     try:
         import tree_sitter_java as tsjava
         from tree_sitter import Language, Parser
@@ -206,46 +262,62 @@ def extract_method_windows(lines, method_name, context_before=15, expected_param
                 header_end = max(header_end, child.end_point[0])
         header_lines = lines[:header_end + 1]
 
-        # Walk the AST and collect all concrete method declarations matching method_name,
-        # tagging each with its own parameter type list so overloads can be told apart.
+        # Walk the class declarations (only through class bodies, so members of
+        # anonymous and local classes inside a method are not taken: they belong to
+        # that method, as in ast-generator.jar) and collect every concrete member
+        # named `member` in the `owner` class, tagged with its parameter types so
+        # overloads can be told apart.
         all_matches = []  # list of (window_lines, [simple_param_types])
 
-        def visit(node):
-            if node.type == "method_declaration":
-                name_node = next((c for c in node.children if c.type == "identifier"), None)
-                if name_node and name_node.text.decode("utf-8") == method_name:
-                    if any(c.type == "block" for c in node.children):
-                        params_node = node.child_by_field_name("parameters")
-                        param_types = []
-                        if params_node is not None:
-                            for p in params_node.children:
-                                if p.type == "formal_parameter" or p.type == "spread_parameter":
-                                    type_node = p.child_by_field_name("type")
-                                    if type_node is not None:
-                                        param_types.append(_simple_type_name(
-                                            type_node.text.decode("utf-8")))
-                        # Walk up to find the nearest enclosing class/interface
-                        enc = node.parent
-                        while enc and enc.type not in (
-                            "class_declaration", "interface_declaration",
-                            "enum_declaration", "record_declaration"
-                        ):
-                            enc = enc.parent
-                        # Build: header + enclosing class declaration line + method body
-                        ctx = list(header_lines)
-                        if enc:
-                            ctx.append(lines[enc.start_point[0]])
-                        m_start = node.start_point[0]
-                        m_end   = node.end_point[0]
-                        ctx.extend(lines[m_start : m_end + 1])
-                        all_matches.append((ctx, param_types))
-            for child in node.children:
-                visit(child)
+        def window(decl, node):
+            ctx = list(header_lines)
+            ctx.append(lines[decl.start_point[0]])          # enclosing class declaration line
+            ctx.extend(lines[node.start_point[0] : node.end_point[0] + 1])
+            return ctx
 
-        visit(root)
+        def visit_type(decl, path):
+            name_node = decl.child_by_field_name("name")
+            path = path + [name_node.text.decode("utf-8") if name_node else "?"]
+            in_owner = owner is None or path == owner
+            body = decl.child_by_field_name("body")
+            members = []
+            stack = [body] if body is not None else []
+            while stack:                                    # enum_body nests enum_body_declarations
+                node = stack.pop(0)
+                for child in node.children:
+                    if child.type in TYPE_BODIES:
+                        stack.append(child)
+                    else:
+                        members.append(child)
+            for node in members:
+                if node.type in TYPE_DECLARATIONS:
+                    visit_type(node, path)
+                    continue
+                if not in_owner:
+                    continue
+                if member == "<init>":
+                    if node.type == "constructor_declaration":
+                        params = _param_types(node.child_by_field_name("parameters"))
+                    elif node.type == "compact_constructor_declaration":
+                        params = _param_types(decl.child_by_field_name("parameters"))
+                    else:
+                        continue
+                    all_matches.append((window(decl, node), params))
+                elif node.type == "method_declaration":
+                    name_node = node.child_by_field_name("name")
+                    if name_node is None or name_node.text.decode("utf-8") != member:
+                        continue
+                    if node.child_by_field_name("body") is None:
+                        continue                            # abstract / interface method: no code
+                    params = _param_types(node.child_by_field_name("parameters"))
+                    all_matches.append((window(decl, node), params))
+
+        for child in root.children:
+            if child.type in TYPE_DECLARATIONS:
+                visit_type(child, [])
 
         if not all_matches:
-            return _extract_method_windows_regex(lines, method_name, context_before, expected_params)
+            return []
 
         if expected_params is None:
             return [w for w, _ in all_matches]
@@ -254,10 +326,12 @@ def extract_method_windows(lines, method_name, context_before=15, expected_param
         if exact:
             return exact
 
-        print(f"  [WARN] No overload of '{method_name}' matched expected params "
-              f"{expected_params} by type — falling back to all {len(all_matches)} "
-              f"bare-name match(es)", flush=True)
-        return [w for w, _ in all_matches]
+        same_count = [w for w, params in all_matches if len(params) == len(expected_params)]
+        if same_count:
+            print(f"  [WARN] No overload of '{member}' matched expected params "
+                  f"{expected_params} by type — using the {len(same_count)} "
+                  f"overload(s) with the same number of parameters", flush=True)
+        return same_count
 
     except Exception as e:
         print(f"  [WARN] AST extraction failed ({e}) — falling back to regex", flush=True)
@@ -273,28 +347,36 @@ for entry in entries:
     if not entry:
         continue
 
-    if "." not in entry:
+    # AST entry: <class path>[$Inner...].<name|<init>>(<types>), e.g.
+    #   net/bytebuddy/NamingStrategy.name(TypeDescription)
+    #   net/bytebuddy/ClassFileVersion$VersionLocator$Resolved.<init>(ClassFileVersion)
+    # Split before the parameter list (types never contain "."). The source is the
+    # outer class's file; `method` is the method id the rest of the pipeline uses
+    # (split_method_entry in scripts/lib/bench_naming.sh): "name(TypeDescription)",
+    # "VersionLocator$Resolved.<init>(ClassFileVersion)".
+    head = entry.split("(", 1)[0]
+    params_part = entry[len(head):]                   # "(int,String)", or "" for a bare name
+    if "." not in head:
         print(f"  [WARN] Cannot parse entry (no dot separator): {entry} — skipping", flush=True)
         continue
-
-    # /byte-buddy-dep/src/main/java/net/bytebuddy/NamingStrategy.name(TypeDescription)
-    class_part = entry.rsplit(".", 1)[0]   # /byte-buddy-dep/src/main/java/net/bytebuddy/NamingStrategy
-    method     = entry.rsplit(".", 1)[1]   # name(TypeDescription)
-    method_name = method.split("(", 1)[0]  # name — bare identifier for AST/regex matching
-    # Parameter-qualified identifiers (Update-3 item 4 encoding, e.g. "compute(int,int)")
-    # carry an expected param list so the right overload is picked below instead of
-    # every bare-name match getting concatenated together. Bare names (no "(") keep
-    # the original name-only behavior.
-    if "(" in method:
-        params_str = method.split("(", 1)[1].rsplit(")", 1)[0].strip()
+    class_part, member = head.rsplit(".", 1)
+    class_part = class_part.lstrip("/")
+    file_class_part, _, inner = class_part.partition("$")
+    file_class = file_class_part.rsplit("/", 1)[-1]
+    owner = [file_class] + (inner.split("$") if inner else [])
+    method = (f"{inner}." if inner else "") + member + params_part
+    if member == "<init>":
+        method_name = owner[-1]        # regex fallback looks for "Name(" like a call
+    else:
+        method_name = member
+    # Parameter-qualified identifiers carry an expected param list so the right
+    # overload is picked below. Bare names (no "(") keep the name-only behaviour.
+    if params_part:
+        params_str = params_part[1:].rsplit(")", 1)[0].strip()
         expected_params = [p.strip() for p in params_str.split(",")] if params_str else []
     else:
         expected_params = None
-    # detect_changed_methods.sh only strips the "sut/byte-buddy" prefix, so entries
-    # still carry the module + "src/main/java" segment (e.g. "byte-buddy-dep/src/main/java/...")
     sut_src_root = os.environ["SUT_SRC_ROOT"]   # exported by load_sut
-    # Strip inner-class suffix ($Inner) — the source always lives in the outer class file
-    file_class_part = class_part.split("$")[0].lstrip("/")
     java_file    = f"{sut_src_root}/{file_class_part}.java"
 
     if not os.path.isfile(java_file):
@@ -302,10 +384,12 @@ for entry in entries:
         continue
 
     all_lines = open(java_file, "r", encoding="utf-8").read().splitlines()
-    windows = extract_method_windows(all_lines, method_name, expected_params=expected_params)
+    windows = extract_method_windows(all_lines, method_name, expected_params=expected_params,
+                                     owner=owner, member=member)
     if not windows:
-        print(f"  [WARN] Method '{method}' not found in {java_file} — using full source", flush=True)
-        snippet = "\n".join(all_lines)
+        # Never send the whole file instead: the smell checker would judge other code.
+        print(f"  [WARN] '{method}' not found in {java_file} (or it has no body) — skipping", flush=True)
+        continue
     elif len(windows) == 1:
         snippet = "\n".join(windows[0])
         print(f"  [EXTRACTED] {java_file} :: {method} ({len(windows[0])} lines)", flush=True)

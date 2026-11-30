@@ -126,7 +126,8 @@ def _print_methods():
     for target in targets:
         # Same key format as to_slash_dot_key() in scripts/filter_methods_2.sh
         path = target["file_path"].replace("\\", "/").split("/main/java/")[-1].removesuffix(".java")
-        key = f"{path}.{target['method_signature']}"
+        method = target["method_signature"]
+        key = f"{path}{'$' if '.' in method.split('(', 1)[0] else '.'}{method}"   # nested class: Foo$Bar.run()
         change_type = "added" if key in added_set else "modified" if key in modified_set else "unknown"
         rows.append((path.rsplit("/", 1)[-1], target["method_signature"], change_type))
     class_width  = max(len("Class"), *(len(row[0]) for row in rows))

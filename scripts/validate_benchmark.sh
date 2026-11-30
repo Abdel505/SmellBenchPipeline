@@ -37,7 +37,13 @@ fi
 FILE="$1"
 METHOD_ID="$2"
 SUT_FILE="${3:-}"
-METHOD="${METHOD_ID%%(*}"
+# The name a call uses: the method name, or for a constructor ("<init>(int)",
+# "Bar.<init>(int)") the class name. The SUT class name comes from the SUT file,
+# else from the benchmark's name (<Class>Benchmark_<method>).
+source "$(dirname "$0")/lib/bench_naming.sh"
+CLASS_NAME="$(basename "${SUT_FILE:-$FILE}" .java)"
+CLASS_NAME="${CLASS_NAME%%Benchmark_*}"
+METHOD="$(method_call_name "$METHOD_ID" "$CLASS_NAME")"
 
 if [[ ! -f "$FILE" ]]; then
   echo "ERROR: file not found: $FILE"

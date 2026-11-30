@@ -1,8 +1,10 @@
 #!/bin/bash
 #: Usage: bash scripts/generate_benchmark.sh <java_source_file> <method_id>   (shortcut: genbench)
-#: Asks the Chat2Benchmark LLM for a JMH benchmark of one method (up to 10 attempts),
-#: compiles + validates it, and writes it next to the production class's package in
-#: sut/byte-buddy/byte-buddy-benchmark/src/main/java/.
+#: Asks the Chat2Benchmark v3 LLM (libs/chat2benchmark-v3.jar) for a JMH benchmark of one
+#: method (1 generation + up to 5 fix-mode rounds), moves it from the production module's src/jmh/java to the
+#: SUT benchmark module (production class's package), then checks it: compile, method-target
+#: check and a short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true). Logs per method in
+#: pipeline-output/<sut>/generation-logs/<BenchClass>/, summary in pipeline-output/<sut>/riepilogo.json.
 #:
 #: Needs in .env: BENCH_API_KEY, BENCH_ENDPOINT (optional BENCH_MODEL)
 #:
@@ -41,15 +43,52 @@ source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 [[ -n "${BENCH_STORE_PULLED:-}" ]] || bench_store_pull
 
 # Build wrappers: .cmd/.bat on Windows (Git Bash), plain scripts elsewhere (CI).
+# Windows java/javac need C:/... paths and ';' as classpath separator.
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat" ;;
-  *)                    MVNW="./mvnw";     GRADLEW="./gradlew" ;;
+  MINGW*|MSYS*|CYGWIN*) MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat"; winpath() { cygpath -m "$1"; }; SEP=";" ;;
+  *)                    MVNW="./mvnw";     GRADLEW="./gradlew";     winpath() { echo "$1"; };       SEP=":" ;;
 esac
+
+# --- Java (Flink notes: v3 needs Java 17+; read javac/JMH output as UTF-8) ---
+# v3, javac and the short JMH run use the same JDK as Maven: JAVA_HOME when set
+# (e.g. from .env), otherwise the java on PATH. v3's classes are Java 17 (major 61).
+if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+  JAVA_BIN="${JAVA_HOME}/bin/java"; JAVAC_BIN="${JAVA_HOME}/bin/javac"
+else
+  JAVA_BIN="java"; JAVAC_BIN="javac"
+fi
+JAVA_MAJOR="$("$JAVA_BIN" -version 2>&1 | sed -n '1s/^[^"]*"\([0-9]*\).*/\1/p')"
+if [[ -z "$JAVA_MAJOR" || "$JAVA_MAJOR" -lt 17 ]]; then
+  echo "ERROR: Chat2Benchmark v3 needs Java 17 or newer, but ${JAVA_BIN} is Java '${JAVA_MAJOR:-unknown}'. Set JAVA_HOME to a JDK 17+." >&2
+  exit 1
+fi
+# On Windows the JVM otherwise prints in the code page (e.g. "Università" becomes
+# invalid UTF-8) and v3 fails reading the error text. Old (sun.*) and new
+# (JDK 19+) property names, so it works on every JDK 17+.
+JAVA_UTF8=(-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8
+           -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8)
+export MAVEN_OPTS="${MAVEN_OPTS:-} ${JAVA_UTF8[*]}"
+
+# Maven's incremental-build cache (target/maven-status/**/*.lst) lists source
+# paths. One written by a build WITHOUT UTF-8 holds "Università" in the Windows
+# code page, and a UTF-8 build then fails reading it ("Error reading old mojo
+# status ... Input length = 1"). Only such caches are removed: that module is
+# recompiled once, and its new cache is UTF-8. (run-benchmarks.sh removes all of
+# them on every build instead, which here would mean a full rebuild per check.)
+drop_non_utf8_maven_status() {
+  # <root or module>/target/maven-status/<plugin>/<goal>/<execution>/*.lst
+  local lst
+  for lst in "${SUT_GIT_DIR}"/target/maven-status/*/*/*/*.lst "${SUT_GIT_DIR}"/*/target/maven-status/*/*/*/*.lst; do
+    [[ -f "$lst" ]] || continue
+    iconv -f UTF-8 -t UTF-8 "$lst" >/dev/null 2>&1 || rm -rf "${lst%%/maven-status/*}/maven-status"
+  done
+}
 
 # Compile the SUT's benchmark module (SUT_BENCH_MODULE) with the SUT's build tool, to validate a benchmark.
 compile_bench_module() {
   case "${SUT_BUILD_TOOL}" in
-    maven)  (cd "${SUT_GIT_DIR}" && "$MVNW" -q ${SUT_BENCH_MODULE:+-pl "${SUT_BENCH_MODULE}"} -am compile) ;;
+    maven)  drop_non_utf8_maven_status
+            (cd "${SUT_GIT_DIR}" && "$MVNW" -q ${SUT_BENCH_MODULE:+-pl "${SUT_BENCH_MODULE}"} -am compile) ;;
     gradle) (cd "${SUT_GIT_DIR}" && "$GRADLEW" -q "${SUT_BENCH_MODULE:+:${SUT_BENCH_MODULE//\//:}}:compileJava") ;;
     *)      echo "compile_bench_module: SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' can't compile benchmarks (maven|gradle)"; return 1 ;;
   esac
@@ -68,8 +107,10 @@ fi
 # generated Java source, so it's what's used for the Chat2Benchmark request and
 # the method-target validation. METHOD_ID keeps the full qualified identifier
 # (when present) so overloaded methods still get distinct BENCH_CLASS names.
+# Nested classes and constructors (method ids from ast-generator.jar, see
+# split_method_entry in lib/bench_naming.sh): "Bar.run(int)" calls run(...),
+# "<init>(int)" / "Bar.<init>(int)" calls new Foo(...) / new Bar(...).
 METHOD_ID="$2"
-METHOD="${METHOD_ID%%(*}"
 CLASS_NAME="$(basename "$SOURCE_FILE" .java)"
 
 # Sanitize the (possibly parameter-qualified) method identifier into a valid
@@ -78,6 +119,13 @@ CLASS_NAME="$(basename "$SOURCE_FILE" .java)"
 # agree on the same BENCH_CLASS name for a given method_id (see Update-3
 # item 8 — they used to disagree for overloads).
 source "${ROOT_DIR}/scripts/lib/bench_naming.sh"
+METHOD="$(method_call_name "$METHOD_ID" "$CLASS_NAME")"      # what a call looks like: run(  / new Bar(
+METHOD_LABEL="$(method_label "$METHOD_ID" "$CLASS_NAME")"    # for the LLM: "constructor Foo.Bar(int)"
+case "$METHOD_LABEL" in                                       # for the fix-mode error text
+  constructor*)          TARGET_DESC="the ${METHOD_LABEL}" ;;
+  "${CLASS_NAME}."*)     TARGET_DESC="${METHOD_LABEL}" ;;
+  *)                     TARGET_DESC="${CLASS_NAME}.${METHOD_LABEL}" ;;
+esac
 METHOD_ID_SAFE="$(sanitize_method_id "$METHOD_ID")"
 
 # Per-method bench class and target file — lands in the real Byte Buddy
@@ -88,19 +136,12 @@ BENCH_CLASS="${CLASS_NAME}Benchmark_${METHOD_ID_SAFE}"
 PACKAGE_NAME="$(bench_package_for "$SOURCE_FILE")"
 TARGET_DIR="$(bench_dir_for "$SOURCE_FILE")"
 TARGET="${TARGET_DIR}/${BENCH_CLASS}.java"
-JAR="$(realpath "libs/chat2benchmark.jar")"
+# Chat2Benchmark v3.0 (has -fix, no -out). The previous jar is kept as libs/chat2benchmark.jar.old.
+JAR="$(realpath "libs/chat2benchmark-v3.jar")"
 BENCH_MODEL="${BENCH_MODEL:-llama-3.3-70b-versatile}"
-MAX_ATTEMPTS=10
-MAX_ACCESS_FIXES=3 # private-access rewrite + recompile rounds per attempt
-
-# JMH runner imports required by the generated main() method; Chat2Benchmark
-# may omit these even when it generates a main() block.
-RUNNER_IMPORTS=(
-  "import org.openjdk.jmh.runner.Runner;"
-  "import org.openjdk.jmh.runner.RunnerException;"
-  "import org.openjdk.jmh.runner.options.Options;"
-  "import org.openjdk.jmh.runner.options.OptionsBuilder;"
-)
+# One generation, then up to MAX_FIXES rounds of v3 fix mode (-fix) on the same
+# file with the error text, as in the Flink notes. No hand-made code fixes.
+MAX_FIXES=5
 
 # --- Convert WSL path to Windows path for Java on Windows ---
 # WSL mounts drives as /c/, /d/, etc. Windows JRE turns /c/... into \c\... (no drive letter).
@@ -115,12 +156,33 @@ to_win_path() {
 }
 SOURCE_FILE_WIN="$(to_win_path "$SOURCE_FILE")"
 
-# Chat2Benchmark writes directly into the real byte-buddy-benchmark module
-# (via -out) instead of guessing a scratch location under the SUT's own
-# module, so GENERATED is just TARGET_DIR/<ClassName>Benchmark.java.
+# Chat2Benchmark v3 has no -out: it always writes next to the source, replacing
+# "/main/" with "/jmh/" and ".java" with "Benchmark.java" in the source path
+# (BenchmarkFileWriter.writeBenchmark), e.g.
+#   byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java
+#   -> byte-buddy-dep/src/jmh/java/net/bytebuddy/ClassFileVersionBenchmark.java
+# That is inside the PRODUCTION module, so the file is moved automatically to the
+# benchmark module (TARGET) right after the generation, and nothing may be
+# left behind there (see cleanup_c2b_output). The rule only works on a path with
+# forward slashes, which SOURCE_FILE_WIN ("C:/...") has.
+C2B_OUTPUT="${SOURCE_FILE//\/main\//\/jmh\/}"
+C2B_OUTPUT="${C2B_OUTPUT%.java}Benchmark.java"
+C2B_JMH_ROOT="${C2B_OUTPUT%%/src/jmh/*}/src/jmh"   # the src/jmh tree v3 creates
+# v3 would overwrite, and the cleanup below delete, a real SUT file at that path.
+if [[ -f "$C2B_OUTPUT" ]] && git -C "$(dirname "$C2B_OUTPUT")" ls-files --error-unmatch "$C2B_OUTPUT" >/dev/null 2>&1; then
+  echo "ERROR: $C2B_OUTPUT is a tracked SUT file; Chat2Benchmark v3 would overwrite it. Aborting."
+  exit 1
+fi
 mkdir -p "$TARGET_DIR"
-OUTPUT_DIR_WIN="$(to_win_path "$(realpath "$TARGET_DIR")")"
-GENERATED="${TARGET_DIR}/${CLASS_NAME}Benchmark.java"
+
+# Removes v3's output from the production module, plus the empty folders v3
+# created for it, so the SUT build never sees a benchmark there and nothing is
+# committed to the SUT repo by mistake. Non-empty folders are left alone.
+cleanup_c2b_output() {
+  rm -f "$C2B_OUTPUT"
+  [[ -d "$C2B_JMH_ROOT" ]] && find "$C2B_JMH_ROOT" -depth -type d -empty -delete 2>/dev/null
+  return 0
+}
 
 # --- Input JSON (single method) ---
 # NOTE: deliberately a bare relative filename (created in $PWD), NOT an
@@ -129,8 +191,11 @@ GENERATED="${TARGET_DIR}/${CLASS_NAME}Benchmark.java"
 # resolves correctly for both the WSL shell and Windows java.exe; an
 # absolute /tmp/... path would not.
 INPUT_JSON="$(mktemp c2b_input_XXXXXX.json)"
-trap 'rm -f "$INPUT_JSON"' EXIT
-printf '{ "%s": ["%s"] }\n' "$SOURCE_FILE_WIN" "$METHOD_ID" > "$INPUT_JSON"
+trap 'rm -f "$INPUT_JSON"; cleanup_c2b_output' EXIT
+# v3 puts the method string into the prompt as is, so nested-class members and
+# constructors are named the Java way ("Foo.Bar.run(int)", "constructor Foo(int)");
+# a plain method's label is its method id.
+printf '{ "%s": ["%s"] }\n' "$SOURCE_FILE_WIN" "$METHOD_LABEL" > "$INPUT_JSON"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
@@ -140,218 +205,287 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 # generation attempt.
 source "${ROOT_DIR}/scripts/lib/benchmark_validation.sh"
 
-# Rejected attempts are kept for inspection instead of being lost: the file is
-# copied to pipeline-output/<sut>/rejected-benchmarks/ (outside the Maven module, so
-# it is never compiled) before being removed from the benchmark module.
+# --- Logs (Flink notes) ---
+# Per method, in pipeline-output/<sut>/generation-logs/<BenchClass>/ (outside the
+# Maven module, so never compiled), fresh for each run:
+#   original.java                  the benchmark exactly as v3 generated it
+#   check<N>.java                  the version checked in round N (after fix N, if N > 0)
+#   check<N>_<reason>.error.txt    the error of a failed check, as sent to fix mode
+#   final.java                     the benchmark that passed
+# One entry per benchmark goes into pipeline-output/<sut>/riepilogo.json.
+# A benchmark that still fails at the end is also copied to rejected-benchmarks/.
+LOG_DIR="${SUT_OUTPUT_DIR}/generation-logs/${BENCH_CLASS}"
+rm -rf "$LOG_DIR" && mkdir -p "$LOG_DIR"
 REJECTED_DIR="${SUT_OUTPUT_DIR}/rejected-benchmarks"
-reject_target() {
-  local reason="$1"
-  mkdir -p "$REJECTED_DIR"
-  cp -f "$TARGET" "${REJECTED_DIR}/${BENCH_CLASS}_attempt${attempt}_${reason}.java" 2>/dev/null || true
-  rm -f "$TARGET"
+SUMMARY_FILE="${SUT_OUTPUT_DIR}/riepilogo.json"
+CHECKS=()          # "<round>:<result>" for every check, e.g. "0:compile" "1:pass"
+SUMMARY_DONE=""
+
+# Adds or replaces this benchmark's entry in riepilogo.json.
+write_summary() {   # <status: SUCCESS|FAILED|NO_OUTPUT|ERROR>
+  SUMMARY_DONE=1
+  SUMMARY_STATUS="$1" SUMMARY_FILE_W="$(winpath "$SUMMARY_FILE")" \
+  S_BENCH="$BENCH_CLASS" S_METHOD="$METHOD_ID" \
+  S_SOURCE="$(winpath "$SOURCE_FILE")" S_SUT_DIR="$(winpath "$(realpath "$SUT_GIT_DIR")")" \
+  S_LOGS="$(winpath "$(realpath "$LOG_DIR")")" S_ROOT="$(winpath "$ROOT_DIR")" \
+  S_CHECKS="${CHECKS[*]:-}" S_MODEL="$BENCH_MODEL" S_SUT="${SUT_NAME:-}" \
+  S_COMMIT="$(git -C "$SUT_GIT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)" \
+  python - <<'PYEOF' || log "  WARN: could not write riepilogo.json"
+import json, os, datetime
+e = os.environ
+def rel(path, start):   # "/"-separated relative path; the path itself if not below start
+    try:
+        return os.path.relpath(path, start).replace(os.sep, "/")
+    except ValueError:
+        return path
+path = e["SUMMARY_FILE_W"]
+try:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+except (FileNotFoundError, ValueError):
+    data = []
+checks = [{"round": int(r), "result": res}
+          for r, res in (c.split(":", 1) for c in e["S_CHECKS"].split() if ":" in c)]
+entry = {
+    "bench_class": e["S_BENCH"], "method_id": e["S_METHOD"],
+    "source": rel(e["S_SOURCE"], e["S_SUT_DIR"]),
+    "sut": e["S_SUT"], "sut_commit": e["S_COMMIT"], "model": e["S_MODEL"],
+    "status": e["SUMMARY_STATUS"],
+    "fix_rounds": sum(1 for c in checks if c["round"] > 0),
+    "checks": checks, "logs": rel(e["S_LOGS"], e["S_ROOT"]),
+    "finished_at": datetime.datetime.now().isoformat(timespec="seconds"),
+}
+data = [d for d in data if d.get("bench_class") != entry["bench_class"]] + [entry]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+PYEOF
+}
+
+# The automatic step, the same for every benchmark (Flink notes): the package of
+# the measured method and the class name <Class>Benchmark_<method>. Run after the
+# generation and after every fix. \b keeps an already renamed
+# "<Class>Benchmark_<method>" from being renamed a second time.
+normalize_benchmark() {
+  if grep -q "^package " "$TARGET"; then
+    sed -i "0,/^package .*/s//package ${PACKAGE_NAME};/" "$TARGET"
+  else
+    { echo "package ${PACKAGE_NAME};"; echo ""; cat "$TARGET"; } > "${TARGET}.tmp" && mv "${TARGET}.tmp" "$TARGET"
+  fi
+  sed -i -E "s/\b${CLASS_NAME}Benchmark\b/${BENCH_CLASS}/g" "$TARGET"
+}
+
+# The useful part of a failed build for the LLM: error lines and javac's
+# symbol/location details, without Maven's generic help footer. Absolute paths
+# are cut to the package path (".../src/main/java/net/x/Y.java" -> "net/x/Y.java"):
+# shorter for the LLM, and it drops folder names like "Università", which Maven
+# prints in the Windows code page, not UTF-8.
+compile_errors() {
+  local errs
+  errs="$(sed 's/\x1b\[[0-9;]*m//g' <<< "$1" \
+    | grep -E '^\[ERROR\]|error:|^[[:space:]]+(symbol|location|required|found|reason)[[:space:]]*:' \
+    | grep -vE 'Help 1\]|Re-run Maven|full stack trace|For more information|-> \[Help|^\[ERROR\][[:space:]]*$' \
+    | sed -E 's#^(\[ERROR\][[:space:]]+).*/src/(main|jmh)/java/#\1#' \
+    | head -80)"
+  [[ -n "$errs" ]] && echo "$errs" || tail -80 <<< "$1"
+}
+
+# --- Short JMH run (Flink notes: -f 0 -i 1 -wi 0 -bm ss -foe true, timeout 180 s) ---
+# Only proves the benchmark runs without an exception; it is not a measurement.
+# Built like run-benchmarks.sh builds it (javac + the AMBER JMH annotation
+# processor + jmh-core-1.37-all), so it passes here only if it can run there.
+JMH_CHECK_DIR="${ROOT_DIR}/build/jmh-check/${BENCH_CLASS}"
+JMH_CORE="$(winpath "${ROOT_DIR}/libs/jmh-core-1.37-all.jar")"
+JMH_PROC="$(winpath "${ROOT_DIR}/libs/jmh-generator-annprocess-1.37-amber.jar")"
+JMH_CHECK_TIMEOUT="${JMH_CHECK_TIMEOUT:-180}"
+JMH_CHECK_CP=""    # resolved once, on the first short run
+source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"
+
+# Classpath for the short run: jmh-core, the SUT classes and the SUT's third-party
+# jars (same sources as run-benchmarks.sh). The SUT classes exist because the
+# benchmark-module compile (-am) has just built them.
+jmh_check_cp() {
+  [[ -n "$JMH_CHECK_CP" ]] && return 0
+  local extra="" jar
+  if declare -F sut_extra_cp >/dev/null; then
+    extra="$(MVNW="$MVNW" sut_extra_cp)" || return 1
+  elif [[ "${SUT_BUILD_TOOL}" == maven ]]; then
+    extra="$(maven_dep_cp "${SUT_GIT_DIR}" "${SUT_MODULE}" "${MVNW}" "${SEP}")" || return 1
+  fi
+  JMH_CHECK_CP="${JMH_CORE}${SEP}$(winpath "${SUT_GIT_DIR}/${SUT_CLASSES_DIR}")"
+  while IFS= read -r jar; do [[ -n "$jar" ]] && JMH_CHECK_CP+="${SEP}$(winpath "$jar")"; done <<< "$extra"
+  return 0
+}
+
+# Returns 0 if the benchmark runs; otherwise sets CHECK_KIND / CHECK_ERROR.
+short_jmh_run() {
+  if ! jmh_check_cp; then
+    CHECK_KIND="jmh-classpath"
+    CHECK_ERROR="(pipeline) could not resolve the SUT classpath for the short JMH run"
+    return 1
+  fi
+  rm -rf "$JMH_CHECK_DIR" && mkdir -p "$JMH_CHECK_DIR"
+  local out rc=0
+  log "  Short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true, timeout ${JMH_CHECK_TIMEOUT}s)..."
+  if ! out="$("$JAVAC_BIN" -J-Dfile.encoding=UTF-8 -nowarn --release 17 -encoding UTF-8 \
+                -cp "$JMH_CHECK_CP" -processorpath "${JMH_PROC}${SEP}${JMH_CORE}" \
+                -d "$(winpath "$JMH_CHECK_DIR")" "$(winpath "$TARGET")" 2>&1)"; then
+    CHECK_KIND="jmh-compile"
+    CHECK_ERROR="$(compile_errors "$out")"
+    return 1
+  fi
+  out="$(timeout "$JMH_CHECK_TIMEOUT" "$JAVA_BIN" "${JAVA_UTF8[@]}" \
+           -cp "$(winpath "$JMH_CHECK_DIR")${SEP}${JMH_CHECK_CP}" org.openjdk.jmh.Main \
+           "\\.${BENCH_CLASS}\\." -f 0 -i 1 -wi 0 -bm ss -foe true 2>&1)" || rc=$?
+  if (( rc == 124 )); then
+    CHECK_KIND="jmh-timeout"
+    CHECK_ERROR="The benchmark compiles, but one short JMH run (single shot, 1 iteration, no warm-up) did not finish within ${JMH_CHECK_TIMEOUT} seconds. Make each @Benchmark invocation, and the @Setup work, fast enough."
+    return 1
+  elif (( rc != 0 )) || grep -q '<failure>' <<< "$out"; then
+    CHECK_KIND="jmh-run"
+    CHECK_ERROR="The benchmark compiles, but it fails at runtime in a short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true):
+$(grep -vE '^# |^$' <<< "$out" | sed -E 's#[^ ]*/src/(main|jmh)/java/##' | tail -60)"
+    return 1
+  elif ! grep -q "${BENCH_CLASS}\." <<< "$out"; then
+    CHECK_KIND="jmh-run"
+    CHECK_ERROR="The short JMH run found no @Benchmark method in ${BENCH_CLASS}. The class must contain at least one public @Benchmark method. JMH output: $(tail -5 <<< "$out")"
+    return 1
+  fi
+  return 0
+}
+
+# Checks the benchmark at TARGET. Returns 0 if it passes; otherwise sets
+# CHECK_KIND (short reason) and CHECK_ERROR (text for fix mode) and returns 1.
+check_benchmark() {
+  CHECK_KIND=""; CHECK_ERROR=""
+
+  # @Benchmark method names that differ only in case (e.g. "foo_withHints" vs
+  # "foo_WithHints"): JMH generates one public <BenchClass>_<method>_jmhTest
+  # class per @Benchmark method, and on a case-insensitive filesystem (Windows)
+  # two such names land in the same file, so the compile fails with "class ...
+  # is public, should be declared in a file named ...". Checked before Maven so
+  # it is cheap. Comments/strings are blanked first; annotations (on their own
+  # line or inline before the declaration) are stripped so "@Fork(1)" etc.
+  # under each @Benchmark aren't mistaken for method names.
+  local dups
+  dups="$(strip_comments_and_strings "$(cat "$TARGET")" | awk '
+    /@Benchmark([^A-Za-z0-9_]|$)/ { armed = 1; sub(/.*@Benchmark/, "") }
+    armed {
+      gsub(/@[A-Za-z_][A-Za-z0-9_.]*[ \t]*(\([^)]*\))?/, "")
+      if ($0 ~ /^[ \t]*$/) next
+      if (match($0, /[A-Za-z_$][A-Za-z0-9_$]*[ \t]*\(/)) {
+        name = substr($0, RSTART, RLENGTH)
+        sub(/[ \t]*\($/, "", name)
+        print tolower(name)
+      }
+      armed = 0
+    }
+  ' | sort | uniq -d | paste -sd, -)"
+  if [[ -n "$dups" ]]; then
+    CHECK_KIND="case-duplicate"
+    CHECK_ERROR="These @Benchmark method names differ only in letter case: ${dups}. JMH generates one class per @Benchmark method, so on a case-insensitive file system they collide. Give every @Benchmark method a name that is unique ignoring case."
+    return 1
+  fi
+
+  # Drop this class's JMH-generated sources/classes left over from earlier
+  # rounds. Without a `clean`, they persist under target/, and on Windows a
+  # regenerated file keeps the OLD name's casing, producing the same "should be
+  # declared in a file named ..." compile error. JMH writes these under
+  # <benchmark package>/jmh_generated/.
+  local package_path="${PACKAGE_NAME//.//}"
+  local bench_mod_dir="${SUT_GIT_DIR}/${SUT_BENCH_MODULE}"
+  rm -f "${bench_mod_dir}/target/generated-sources/annotations/${package_path}/jmh_generated/${BENCH_CLASS}_"* \
+        "${bench_mod_dir}/target/classes/${package_path}/jmh_generated/${BENCH_CLASS}_"* \
+        "${bench_mod_dir}/build/classes/java/main/${package_path}/jmh_generated/${BENCH_CLASS}_"*
+
+  log "  Compiling with ${SUT_BUILD_TOOL} (${SUT_BENCH_MODULE:-root} module)..."
+  local out
+  if ! out="$(compile_bench_module 2>&1)"; then
+    CHECK_KIND="compile"
+    CHECK_ERROR="$(compile_errors "$out")"
+    return 1
+  fi
+
+  if ! benchmark_calls_target "$TARGET" "$METHOD" "$METHOD_ID" "$SOURCE_FILE"; then
+    CHECK_KIND="method-target"
+    CHECK_ERROR="The benchmark compiles, but it does not measure the target method. Every @Benchmark method must call ${TARGET_DESC} (this exact overload). Problem found: ${BV_FAILURE_REASON:-a @Benchmark method does not call ${METHOD}()}."
+    return 1
+  fi
+  log "  Method-target check: PASS — every @Benchmark method calls ${METHOD}()"
+
+  short_jmh_run || return 1
+  log "  Short JMH run: PASS"
+  return 0
 }
 
 log "Starting benchmark generation for ${CLASS_NAME}.${METHOD}"
 log "Source  : $SOURCE_FILE"
 log "Target  : $TARGET"
 log "BenchClass: $BENCH_CLASS"
-log "Expected Chat2Benchmark output: $GENERATED"
+log "Chat2Benchmark v3 output: $C2B_OUTPUT (moved to the target)"
 
 # LLMClient reads OPENAI_API_KEY from env
 export OPENAI_API_KEY="$BENCH_API_KEY"
 
-# --- Retry loop ---
-for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-  log "Attempt $attempt/$MAX_ATTEMPTS — ${BENCH_CLASS}"
+# From here on every exit leaves an entry in riepilogo.json; an unexpected one
+# (e.g. a set -e failure) is recorded as ERROR.
+trap 'rm -f "$INPUT_JSON"; cleanup_c2b_output; [[ -n "$SUMMARY_DONE" ]] || write_summary ERROR' EXIT
 
-  # Run Chat2Benchmark (allow failure so we can retry)
-  java -jar "$JAR" "$INPUT_JSON" -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL" -out "$OUTPUT_DIR_WIN" || true
+# --- 1. Generation (one call) ---
+# A stale file from an earlier run must not be mistaken for this run's output.
+cleanup_c2b_output
+"$JAVA_BIN" "${JAVA_UTF8[@]}" -jar "$JAR" "$INPUT_JSON" -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL" || true
 
-  if [[ -f "$GENERATED" ]]; then
-    log "Chat2Benchmark produced output — post-processing and moving to target location"
+# Automatic move: production module (src/jmh/java) -> benchmark module.
+if [[ ! -f "$C2B_OUTPUT" ]]; then
+  log "FAILED — Chat2Benchmark produced no output (expected: $C2B_OUTPUT)"
+  write_summary NO_OUTPUT
+  exit 1
+fi
+mv -f "$C2B_OUTPUT" "$TARGET"
+cleanup_c2b_output
+log "Moved Chat2Benchmark output to the benchmark module: $TARGET"
+cp -f "$TARGET" "${LOG_DIR}/original.java"
+normalize_benchmark
 
-    # Fix: ensure the package declaration is the production class's package
-    # (PACKAGE_NAME), matching the folder TARGET_DIR the file will live in.
-    # Chat2Benchmark usually omits the line, and may write a different one
-    # when it does add it, so it is always injected or rewritten.
-    if ! grep -q "^package " "$GENERATED"; then
-      log "  Injecting missing package declaration: package ${PACKAGE_NAME};"
-      { echo "package ${PACKAGE_NAME};"; echo ""; cat "$GENERATED"; } > "${GENERATED}.fixed"
-      mv "${GENERATED}.fixed" "$GENERATED"
-    else
-      log "  Rewriting package declaration to: package ${PACKAGE_NAME};"
-      sed -i "0,/^package .*/s//package ${PACKAGE_NAME};/" "$GENERATED"
-    fi
-
-    # Fix: import every production class Chat2Benchmark references by simple
-    # name only. The benchmark shares the package of the class under test, so
-    # classes of THAT package need no import and are skipped — but classes
-    # from any OTHER SUT package still need an explicit import, or the compile
-    # fails with "cannot find symbol". Those classes are NOT necessarily
-    # siblings of the class under test — e.g. ClassFileLocator lives in
-    # net/bytebuddy/dynamic/, a sub-package of ClassFileVersion's net/bytebuddy/
-    # — so this scans the whole SUT source root (src/main/java) recursively,
-    # not just the source file's own directory.
-    #
-    # A class counts as referenced only when its name is NOT preceded by a "."
-    # — "ClassLoadingStrategy.Default" names a nested type (no import needed),
-    # and must not pull in an unrelated top-level class that happens to be
-    # called "Default" (e.g. net.bytebuddy.implementation.bind.annotation.Default).
-    JAVA_SRC_ROOT="$(echo "$SOURCE_FILE" | sed -E 's|(.*/main/java)/.*|\1|')"
-    while IFS= read -r CANDIDATE_FILE; do
-      CANDIDATE_CLASS="$(basename "$CANDIDATE_FILE" .java)"
-      CANDIDATE_PACKAGE="$(dirname "$CANDIDATE_FILE" | sed "s|${JAVA_SRC_ROOT}/||" | tr '/' '.')"
-      [[ "$CANDIDATE_PACKAGE" == "$PACKAGE_NAME" ]] && continue
-      CANDIDATE_IMPORT="import ${CANDIDATE_PACKAGE}.${CANDIDATE_CLASS};"
-      if grep -qE "(^|[^.A-Za-z0-9_\$])${CANDIDATE_CLASS}([^A-Za-z0-9_\$]|\$)" "$GENERATED"; then
-        # Chat2Benchmark sometimes guesses its own import for this class,
-        # and guesses the wrong package (e.g. "net.bytebuddy.ClassFileLocator"
-        # when the class actually lives in "net.bytebuddy.dynamic"). An
-        # import naming a nonexistent class fails the build even if the
-        # correct import is also present elsewhere in the file, so strip any
-        # existing import of this class name that isn't the correct one.
-        CANDIDATE_IMPORT_ESCAPED="${CANDIDATE_IMPORT//./\\.}"
-        sed -i -E "\|^import [a-zA-Z0-9_.]+\.${CANDIDATE_CLASS};\$|{ \|^${CANDIDATE_IMPORT_ESCAPED}\$| !d }" "$GENERATED"
-
-        if ! grep -qF "$CANDIDATE_IMPORT" "$GENERATED"; then
-          log "  Injecting missing import for referenced class: ${CANDIDATE_IMPORT}"
-          awk -v imp="$CANDIDATE_IMPORT" '
-            /^import / && !done { print imp; done=1 }
-            { print }
-          ' "$GENERATED" > "${GENERATED}.fixed" && mv "${GENERATED}.fixed" "$GENERATED"
-        fi
-      fi
-    done < <(find "$JAVA_SRC_ROOT" -name "*.java")
-
-    # Fix: inject any of the JMH runner imports (declared above) that are missing.
-    MISSING_RUNNER_IMPORTS=""
-    for imp in "${RUNNER_IMPORTS[@]}"; do
-      if ! grep -qF "$imp" "$GENERATED"; then
-        MISSING_RUNNER_IMPORTS="${MISSING_RUNNER_IMPORTS}${imp}\n"
-      fi
-    done
-
-    # Fix: inject missing @Setup import. Chat2Benchmark sometimes emits an
-    # @Setup-annotated method without importing the annotation itself.
-    if grep -q '@Setup' "$GENERATED" && ! grep -qF "import org.openjdk.jmh.annotations.Setup;" "$GENERATED"; then
-      MISSING_RUNNER_IMPORTS="${MISSING_RUNNER_IMPORTS}import org.openjdk.jmh.annotations.Setup;\n"
-    fi
-
-    if [[ -n "$MISSING_RUNNER_IMPORTS" ]]; then
-      log "  Injecting missing JMH imports"
-      # Append missing imports after the last import line in the file
-      awk -v imports="$MISSING_RUNNER_IMPORTS" '
-        /^import / { last_import = NR }
-        { lines[NR] = $0 }
-        END {
-          for (i = 1; i <= NR; i++) {
-            print lines[i]
-            if (i == last_import) printf imports
-          }
-        }
-      ' "$GENERATED" > "${GENERATED}.fixed" && mv "${GENERATED}.fixed" "$GENERATED"
-      # Deduplicate import lines only, preserving all structural braces
-      awk '/^import / && seen[$0]++ { next } { print }' "$GENERATED" > "${GENERATED}.dedup" && mv "${GENERATED}.dedup" "$GENERATED"
-    fi
-
-    # Replace ALL occurrences of the old class name with the new one:
-    # covers class declaration, constructor, class literals (.class), string literals, comments
-    log "  Renaming class ${CLASS_NAME}Benchmark → ${BENCH_CLASS} inside file"
-    sed -i "s/${CLASS_NAME}Benchmark/${BENCH_CLASS}/g" "$GENERATED"
-
-    # Rename the generated file to match the per-method class name
-    GENERATED_RENAMED="$(dirname "$GENERATED")/${BENCH_CLASS}.java"
-    mv "$GENERATED" "$GENERATED_RENAMED"
-    log "  Renamed file: $(basename "$GENERATED") → $(basename "$GENERATED_RENAMED")"
-
-    # Strip @Param annotations and their import (use fixed input size instead)
-    sed -i '/@Param/d' "$GENERATED_RENAMED"
-    sed -i '/import org\.openjdk\.jmh\.annotations\.Param;/d' "$GENERATED_RENAMED"
-
-    # Fix: initialize all uninitialized primitive fields to safe non-zero defaults.
-    # Java silently defaults int/long/double/float to 0, which breaks any API
-    # that requires a positive value (version numbers, sizes, counts, etc.).
-    sed -i -E 's/(private|public) int ([a-zA-Z_][a-zA-Z0-9_]*);/\1 int \2 = 1;/g' "$GENERATED_RENAMED"
-    sed -i -E 's/(private|public) long ([a-zA-Z_][a-zA-Z0-9_]*);/\1 long \2 = 1L;/g' "$GENERATED_RENAMED"
-    sed -i -E 's/(private|public) double ([a-zA-Z_][a-zA-Z0-9_]*);/\1 double \2 = 1.0;/g' "$GENERATED_RENAMED"
-    sed -i -E 's/(private|public) float ([a-zA-Z_][a-zA-Z0-9_]*);/\1 float \2 = 1.0f;/g' "$GENERATED_RENAMED"
-    # Override: size/count/length/capacity → 1000 (meaningful benchmark collection size)
-    sed -i -E 's/(private|public) int (size|count|length|capacity) = 1;/\1 int \2 = 1000;/g' "$GENERATED_RENAMED"
-    log "  Initialized uninitialized primitive fields to safe defaults (int=1, long=1L, double=1.0, float=1.0f; size/count/length/capacity=1000)"
-
-    mv "$GENERATED_RENAMED" "$TARGET"
-
-    # Fix: reject @Benchmark method names that differ only in case (e.g.
-    # "foo_withHints" vs "foo_WithHints"). JMH generates one public
-    # <BenchClass>_<method>_jmhTest class per @Benchmark method, and on a
-    # case-insensitive filesystem (Windows) two such names land in the same
-    # file, so the compile fails with "class ... is public, should be declared
-    # in a file named ...". Checked before Maven so the retry is cheap.
-    # Comments/strings are blanked first; annotations (on their own line or
-    # inline before the declaration) are stripped so "@Fork(1)" etc. under
-    # each @Benchmark aren't mistaken for method names.
-    CASE_DUPS="$(strip_comments_and_strings "$(cat "$TARGET")" | awk '
-      /@Benchmark([^A-Za-z0-9_]|$)/ { armed = 1; sub(/.*@Benchmark/, "") }
-      armed {
-        gsub(/@[A-Za-z_][A-Za-z0-9_.]*[ \t]*(\([^)]*\))?/, "")
-        if ($0 ~ /^[ \t]*$/) next
-        if (match($0, /[A-Za-z_$][A-Za-z0-9_$]*[ \t]*\(/)) {
-          name = substr($0, RSTART, RLENGTH)
-          sub(/[ \t]*\($/, "", name)
-          print tolower(name)
-        }
-        armed = 0
-      }
-    ' | sort | uniq -d | paste -sd, -)"
-    if [[ -n "$CASE_DUPS" ]]; then
-      log "Case-duplicate @Benchmark method names on attempt $attempt (${CASE_DUPS}) — removing bad file"
-      reject_target "case-duplicate"
-      continue
-    fi
-
-    # Fix: drop this class's JMH-generated sources/classes left over from
-    # earlier attempts. Without a `clean`, they persist under target/, and on
-    # Windows a regenerated file keeps the OLD name's casing, producing the
-    # same "should be declared in a file named ..." compile error.
-    # JMH writes these under <benchmark package>/jmh_generated/, which is now
-    # the production package (PACKAGE_NAME), not net/bytebuddy/benchmark.
-    PACKAGE_PATH="${PACKAGE_NAME//.//}"
-    BENCH_MOD_DIR="${SUT_GIT_DIR}/${SUT_BENCH_MODULE}"
-    rm -f "${BENCH_MOD_DIR}/target/generated-sources/annotations/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"* \
-          "${BENCH_MOD_DIR}/target/classes/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"* \
-          "${BENCH_MOD_DIR}/build/classes/java/main/${PACKAGE_PATH}/jmh_generated/${BENCH_CLASS}_"*
-
-    log "Validating with ${SUT_BUILD_TOOL} compile (${SUT_BENCH_MODULE:-root} module)..."
-    COMPILED=0
-    for ((fix_round = 0; ; fix_round++)); do
-      if COMPILE_OUT="$(compile_bench_module 2>&1)"; then
-        COMPILED=1
-        break
-      fi
-      echo "$COMPILE_OUT"
-      # Private constructor calls → reflection via BenchAccess, then recompile (no new LLM call).
-      (( fix_round < MAX_ACCESS_FIXES )) && grep -q "has private access" <<< "$COMPILE_OUT" || break
-      printf '%s\n' "$COMPILE_OUT" | java scripts/lib/PrivateAccessFixer.java "$TARGET" "${SUT_BENCH_HELPER_PKG}" || break
-      log "  Rewrote private constructor call(s) to BenchAccess — recompiling"
-    done
-    if (( COMPILED )); then
-      if benchmark_calls_target "$TARGET" "$METHOD" "$METHOD_ID" "$SOURCE_FILE"; then
-        log "  Method-target check: PASS — every @Benchmark method calls ${METHOD}()"
-        log "SUCCESS — benchmark written to $TARGET"
-        bench_store_push   # keep benchmarks/ in sync (also for standalone genbench runs)
-        exit 0
-      else
-        log "Method-target check FAILED on attempt $attempt — ${BV_FAILURE_REASON:-@Benchmark method does not call ${METHOD}()}; removing bad file"
-        reject_target "method-target"
-      fi
-    else
-      log "Compile failed on attempt $attempt — removing bad file"
-      reject_target "compile"
-    fi
-  else
-    log "No output from Chat2Benchmark on attempt $attempt (expected: $GENERATED)"
+# --- 2. Check, and fix mode on failure (up to MAX_FIXES rounds) ---
+for ((fix = 0; ; fix++)); do
+  log "Check $((fix + 1))/$((MAX_FIXES + 1)) — ${BENCH_CLASS}"
+  cp -f "$TARGET" "${LOG_DIR}/check${fix}.java"
+  if check_benchmark; then
+    CHECKS+=("${fix}:pass")
+    cp -f "$TARGET" "${LOG_DIR}/final.java"
+    log "SUCCESS — benchmark written to $TARGET (after ${fix} fix round(s))"
+    write_summary SUCCESS
+    bench_store_push   # keep benchmarks/ in sync (also for standalone genbench runs)
+    exit 0
   fi
+  CHECKS+=("${fix}:${CHECK_KIND}")
+  log "  Check failed (${CHECK_KIND})"
+
+  # v3 reads error.txt strictly as UTF-8 (MalformedInputException otherwise), so
+  # any byte that is still not valid UTF-8 is dropped.
+  # (iconv -c exits 1 when it drops bytes, hence || true under set -e/pipefail.)
+  ERROR_FILE="${LOG_DIR}/check${fix}_${CHECK_KIND}.error.txt"
+  printf '%s\n' "$CHECK_ERROR" | iconv -c -f UTF-8 -t UTF-8 > "$ERROR_FILE" || true
+
+  # A pipeline problem (not the benchmark's) cannot be fixed by the LLM.
+  if [[ "$CHECK_KIND" == jmh-classpath ]]; then
+    log "  ${CHECK_ERROR} — stopping without fix mode"
+    break
+  fi
+  (( fix < MAX_FIXES )) || break
+
+  # Fix mode overwrites TARGET in place with the corrected code.
+  log "  Fix mode $((fix + 1))/${MAX_FIXES} with the ${CHECK_KIND} error"
+  "$JAVA_BIN" "${JAVA_UTF8[@]}" -jar "$JAR" -fix "$(winpath "$TARGET")" "$(winpath "$ERROR_FILE")" \
+       -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL" \
+    || log "  Fix mode call failed — checking the file as it is"
+  normalize_benchmark
 done
 
-log "FAILED — no valid benchmark generated after $MAX_ATTEMPTS attempts for ${BENCH_CLASS}"
+mkdir -p "$REJECTED_DIR"
+cp -f "$TARGET" "${REJECTED_DIR}/${BENCH_CLASS}.java" 2>/dev/null || true
+rm -f "$TARGET"
+log "FAILED — no valid benchmark for ${BENCH_CLASS} after 1 generation + ${fix} fix round(s) (logs: ${LOG_DIR})"
+write_summary FAILED
 exit 1

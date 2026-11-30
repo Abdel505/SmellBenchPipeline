@@ -60,16 +60,14 @@ if [[ $# -ge 2 ]]; then
     JAVA_FILE="$1"
     METHOD="$2"
 else
-    # FQN: com.pipeline.demo.Calculator.add  or  com.pipeline.demo.Calculator.add(int,String)
-    # Splitting on the LAST "." is still correct with the parameter-qualified
-    # identifier: erased parameter types are simple (unqualified) names, so
-    # "(int,String)" etc. never contains a "." — the only dot separating
-    # class from method is the one this split targets.
-    FQN="$1"
-    METHOD="${FQN##*.}"
-    CLASS_FQN="${FQN%.*}"
-    CLASS_PATH="${CLASS_FQN//.//}"
-    JAVA_FILE="${SUT_SRC_ROOT}/${CLASS_PATH}.java"
+    # FQN: com.pipeline.demo.Calculator.add(int,String), also with a nested class
+    # (com.pipeline.demo.Calculator$Op.apply(int)) or a constructor (...Calculator.<init>(int)).
+    # split_method_entry (lib/bench_naming.sh) finds the source file and the method id the
+    # matrix uses; erased parameter types never contain a ".", so the split is unambiguous.
+    source "$(dirname "$0")/lib/bench_naming.sh"
+    PARSED="$(split_method_entry "$1")"
+    METHOD="${PARSED#*|}"
+    JAVA_FILE="${SUT_SRC_ROOT}/${PARSED%%|*}.java"
 fi
 
 # ---------------------------------------------------------------------------

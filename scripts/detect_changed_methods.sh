@@ -53,22 +53,22 @@ sed "s|${SUT_SRC_STRIP}||; s|\.java\$||" \
     "${SUT_OUTPUT_DIR}/changed_files.txt" \
     > "${SUT_OUTPUT_DIR}/changed_classes.txt"
 
-# AST jar resolves .java files relative to its working directory — run from SUT_SRC_ROOT
+# ast-generator.jar (source: tools/ast-generator/) writes added/modified/deleted_methods.txt
+# entries as "<class path>[$Inner].<name>(<Type1,Type2>)": erased simple types, no spaces,
+# "[]" for arrays and varargs, "<init>" for constructors, "$" for nested classes, e.g.
+#   net/bytebuddy/ClassFileVersion.getJavaVersion()
+#   net/bytebuddy/ClassFileVersion$VersionLocator$Resolved.<init>(ClassFileVersion)
+# Comment-only changes are not reported. The entries pass through unmodified.
 #
-# ast-generator.jar writes added/modified/deleted_methods.txt entries as
-# "className.methodName(paramType1,paramType2)" (erased types, comma-separated,
-# no spaces; e.g. "className.getJavaVersion()" for zero-arg methods) — this
-# script passes that output straight through unmodified, so overloaded
-# methods (same name, different params) stay distinct all the way downstream.
-pushd "${SUT_SRC_ROOT}" > /dev/null
-java -jar "${ROOT_DIR}/libs/ast-generator.jar" \
-     "${SUT_OUTPUT_DIR}/changed_classes.txt"
-popd > /dev/null
-
-# Move output files from SUT_SRC_ROOT into pipeline-output/<sut>/
-mv -f "${SUT_SRC_ROOT}/added_methods.txt"    "${SUT_OUTPUT_DIR}/added_methods.txt"
-mv -f "${SUT_SRC_ROOT}/modified_methods.txt" "${SUT_OUTPUT_DIR}/modified_methods.txt"
-mv -f "${SUT_SRC_ROOT}/deleted_methods.txt"  "${SUT_OUTPUT_DIR}/deleted_methods.txt"
+# It runs from the SUT root. AST_PATH_PREFIX picks the module's source root, so a
+# multi-module SUT is analysed one module at a time; AST_OUT_DIR writes straight into
+# pipeline-output/<sut>/. The versions compared default to HEAD^ (AST_BASE_REV) and the
+# files on disk (AST_HEAD_REV unset); export either one to compare other revisions.
+(
+  cd "${SUT_GIT_DIR}"
+  AST_PATH_PREFIX="${SUT_SRC_STRIP}" AST_OUT_DIR="${SUT_OUTPUT_DIR}" \
+    java -jar "${ROOT_DIR}/libs/ast-generator.jar" "${SUT_OUTPUT_DIR}/changed_classes.txt"
+)
 
 echo "[detect_changed_methods] Done."
 [[ -f "${SUT_OUTPUT_DIR}/added_methods.txt" ]]    && echo "  added:    $(wc -l < "${SUT_OUTPUT_DIR}/added_methods.txt") methods"

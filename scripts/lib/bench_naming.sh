@@ -9,15 +9,100 @@
 #
 # Not meant to be executed directly: `source` it, don't run it.
 
+# --- Method ids ---------------------------------------------------------------
+# ast-generator.jar writes one entry per changed member:
+#   <class path>[$Inner...].<name>(<Type1,Type2>)
+# with "<init>" for constructors and "[]" for arrays/varargs. The rest of the
+# pipeline (applicability targets, smelly list, coverage matrix, generation)
+# keys a member by its source FILE plus a METHOD ID: the entry without the
+# file's class path. Members of nested classes keep the nested class names:
+#   net/x/Foo.run(int)          -> file net/x/Foo   method id run(int)
+#   net/x/Foo.<init>(int)       -> file net/x/Foo   method id <init>(int)
+#   net/x/Foo$Bar.run(int)      -> file net/x/Foo   method id Bar.run(int)
+#   net/x/Foo$Bar$Baz.<init>()  -> file net/x/Foo   method id Bar$Baz.<init>()
+# The reverse (file + method id -> entry) is method_entry_key, and the same rule
+# is written in Python in collect_applicability_targets.sh, filter_methods_2.sh
+# and smell-checker/smell_applicability_checker.py.
+
+# split_method_entry <entry> — prints "<file class path>|<method id>".
+# Package separators may be "/" or "." (an FQN like net.x.Foo$Bar.run(int)).
+split_method_entry() {
+  local entry="$1"
+  local head="${entry%%(*}"           # everything before the parameter list
+  local params="${entry:${#head}}"    # "(int,String)" or "" for a bare name
+  local member="${head##*.}" owner="${head%.*}"
+  owner="${owner//.//}"
+  local dir="" base="$owner"
+  if [[ "$owner" == */* ]]; then dir="${owner%/*}/"; base="${owner##*/}"; fi
+  if [[ "$base" == *'$'* ]]; then
+    echo "${dir}${base%%\$*}|${base#*\$}.${member}${params}"
+  else
+    echo "${owner}|${member}${params}"
+  fi
+}
+
+# method_entry_key <file class path> <method id> — the reverse of split_method_entry.
+method_entry_key() {
+  local file_class="$1" method_id="$2"
+  local head="${method_id%%(*}"
+  if [[ "$head" == *.* ]]; then echo "${file_class}\$${method_id}"; else echo "${file_class}.${method_id}"; fi
+}
+
+# method_call_name <method id> <file class name> — the name a benchmark writes to
+# call the member: the method name, or for a constructor the class name
+# ("new Bar(...)"). Used by the method-target check.
+method_call_name() {
+  local method_id="$1" file_class="$2"
+  local head="${method_id%%(*}"
+  local member="${head##*.}"
+  if [[ "$member" == "<init>" ]]; then
+    if [[ "$head" == *.* ]]; then
+      local inner="${head%.*}"
+      echo "${inner##*\$}"
+    else
+      echo "$file_class"
+    fi
+  else
+    echo "$member"
+  fi
+}
+
+# method_label <method id> <file class name> — how the member is named for the
+# LLM, in Java source terms: "run(int)", "Foo.Bar.run(int)", "constructor Foo(int)".
+method_label() {
+  local method_id="$1" file_class="$2"
+  local head="${method_id%%(*}"
+  local params="${method_id:${#head}}"
+  local member="${head##*.}" owner="$file_class"
+  if [[ "$head" == *.* ]]; then
+    local inner="${head%.*}"
+    owner="${file_class}.${inner//\$/.}"
+  fi
+  if [[ "$member" == "<init>" ]]; then
+    echo "constructor ${owner}${params}"
+  elif [[ "$owner" == "$file_class" ]]; then
+    echo "${method_id}"
+  else
+    echo "${owner}.${member}${params}"
+  fi
+}
+
 # Prints the sanitized suffix for $1 (a method_id, e.g. "doWork(String,int)"
 # or a bare "getJavaVersion"). Zero-arg/bare methods reduce to their bare name
 # (no trailing underscore); overloads become e.g. "doWork_String_int" so
-# sibling overloads never collide on the same BENCH_CLASS.
+# sibling overloads never collide on the same BENCH_CLASS. Constructors and
+# nested classes: "<init>(int)" -> "init_int", "Bar$Baz.run()" -> "Bar_Baz_run";
+# arrays/varargs: "fmt(Object[])" -> "fmt_ObjectArray".
 sanitize_method_id() {
   local method_id="$1"
-  local safe="${method_id//,/_}"
+  local safe="${method_id//<init>/init}"
+  safe="${safe//\[\]/Array}"
+  safe="${safe//,/_}"
   safe="${safe//(/_}"
   safe="${safe//)/}"
+  safe="${safe//./_}"
+  safe="${safe//\$/_}"
+  safe="$(sed 's/[^A-Za-z0-9_]/_/g' <<< "$safe")"
   safe="${safe%_}"
   echo "$safe"
 }
