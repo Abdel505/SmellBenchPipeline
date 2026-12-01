@@ -1,0 +1,12 @@
+[ERROR] COMPILATION ERROR : 
+[ERROR] net/bytebuddy/asm/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.java:[28,19] constructor WithArgumentCopy in class net.bytebuddy.asm.Advice.StackMapFrameHandler.Default.WithPreservedArguments.WithArgumentCopy cannot be applied to given types;
+  required: net.bytebuddy.description.type.TypeDescription,net.bytebuddy.description.method.MethodDescription,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,boolean
+  found:    <nulltype>,<nulltype>,<nulltype>,<nulltype>,<nulltype>,<nulltype>,boolean,boolean
+  reason: actual and formal argument lists differ in length
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.10.1:compile (default-compile) on project byte-buddy-benchmark: Compilation failure
+[ERROR] net/bytebuddy/asm/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.java:[28,19] constructor WithArgumentCopy in class net.bytebuddy.asm.Advice.StackMapFrameHandler.Default.WithPreservedArguments.WithArgumentCopy cannot be applied to given types;
+[ERROR]   required: net.bytebuddy.description.type.TypeDescription,net.bytebuddy.description.method.MethodDescription,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription>,boolean
+[ERROR]   found:    <nulltype>,<nulltype>,<nulltype>,<nulltype>,<nulltype>,<nulltype>,boolean,boolean
+[ERROR]   reason: actual and formal argument lists differ in length
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :byte-buddy-benchmark

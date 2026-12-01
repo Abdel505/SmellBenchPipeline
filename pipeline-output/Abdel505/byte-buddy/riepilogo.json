@@ -1,0 +1,66 @@
+[
+  {
+    "bench_class": "AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_WithArgumentCopy_translateFrame_MethodVisitor_int_int_ObjectArray_int_ObjectArray",
+    "method_id": "StackMapFrameHandler$Default$WithPreservedArguments$WithArgumentCopy.translateFrame(MethodVisitor,int,int,Object[],int,Object[])",
+    "source": "byte-buddy-dep/src/main/java/net/bytebuddy/asm/Advice.java",
+    "sut": "Abdel505/byte-buddy",
+    "sut_commit": "2901502f7",
+    "model": "gpt-4.1-mini",
+    "status": "FAILED",
+    "fix_rounds": 5,
+    "checks": [
+      {
+        "round": 0,
+        "result": "compile"
+      },
+      {
+        "round": 1,
+        "result": "compile"
+      },
+      {
+        "round": 2,
+        "result": "compile"
+      },
+      {
+        "round": 3,
+        "result": "compile"
+      },
+      {
+        "round": 4,
+        "result": "compile"
+      },
+      {
+        "round": 5,
+        "result": "compile"
+      }
+    ],
+    "logs": "//?/C:/Users/Pc/OneDrive - Universit\u00e0 di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/pipeline-output/Abdel505/byte-buddy/generation-logs/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_WithArgumentCopy_translateFrame_MethodVisitor_int_int_ObjectArray_int_ObjectArray",
+    "finished_at": "2026-12-01T15:42:21"
+  },
+  {
+    "bench_class": "AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b",
+    "method_id": "StackMapFrameHandler$Default$WithPreservedArguments$WithArgumentCopy.translateFrame(MethodVisitor,int,int,Object[],int,Object[])",
+    "source": "byte-buddy-dep/src/main/java/net/bytebuddy/asm/Advice.java",
+    "sut": "Abdel505/byte-buddy",
+    "sut_commit": "2901502f7",
+    "model": "gpt-4.1-mini",
+    "status": "SUCCESS",
+    "fix_rounds": 2,
+    "checks": [
+      {
+        "round": 0,
+        "result": "compile"
+      },
+      {
+        "round": 1,
+        "result": "compile"
+      },
+      {
+        "round": 2,
+        "result": "pass"
+      }
+    ],
+    "logs": "pipeline-output/Abdel505/byte-buddy/generation-logs/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b",
+    "finished_at": "2026-12-01T17:23:21"
+  }
+]

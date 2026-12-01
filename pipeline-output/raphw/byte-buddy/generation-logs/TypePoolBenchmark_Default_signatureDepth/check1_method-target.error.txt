@@ -1,0 +1,1 @@
+The benchmark compiles, but it does not measure the target method. Every @Benchmark method must call TypePool.Default.signatureDepth() (this exact overload). Problem found: 1 of 1 @Benchmark method(s) do not call Default.signatureDepth(): measureSignatureDepth.

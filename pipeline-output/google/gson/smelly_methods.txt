@@ -1,0 +1,2 @@
+C:/Users/Pc/OneDrive - Università di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/sut/google/gson/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java | create(Gson,TypeToken) | modified
+C:/Users/Pc/OneDrive - Università di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/sut/google/gson/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java | read(JsonReader) | modified

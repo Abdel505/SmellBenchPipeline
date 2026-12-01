@@ -1,7 +1,8 @@
 #!/bin/bash
 #: Usage: bash scripts/add_sut.sh <git-url> [name] [--module <dir>] [--force]   (shortcut: addsut)
-#: Clones a Java repo into sut/<name>, detects its settings and writes suts/<name>.env,
-#: plus empty data/<name>/, benchmarks/<name>/, bench-reports/<name>/ and pipeline-output/<name>/.
+#: Clones a Java repo into sut/<owner>/<repo>, detects its settings and writes suts/<owner>/<repo>.env,
+#: plus empty data/<owner>/<repo>/, benchmarks/…, bench-reports/… and pipeline-output/… folders.
+#: The SUT name is owner/repo, taken from the URL (override: second argument, also owner/repo).
 #:
 #: Detected: build tool (pom.xml -> maven, build.gradle[.kts] -> gradle), default branch,
 #: source module (folder holding src/main/java), benchmark module, BenchAccess helper package.
@@ -9,8 +10,8 @@
 #:
 #: Commands:
 #:   addsut https://github.com/google/gson --module gson
-#:   addsut https://github.com/someone/project my-project
-#:   SUT=my-project source sut.env      # then use it
+#:   addsut https://gitlab.example.com/a/b/project someone/my-project
+#:   SUT=google/gson source sut.env      # then use it (or SUT=gson when only one owner has a gson)
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
@@ -32,17 +33,30 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -n "$URL" ]] || die "usage: add_sut.sh <git-url> [name] [--module <dir>] [--force]"
-NAME="${NAME:-$(basename "${URL%/}" .git)}"
-[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid name '$NAME' (letters, digits, . _ - only)"
+# The SUT's name is owner/repo, taken from the URL's last two parts
+# (https://github.com/google/gson → google/gson; git@github.com:google/gson.git → google/gson).
+if [[ -z "$NAME" ]]; then
+  _u="${URL%/}"; _u="${_u%.git}"; _u="${_u//://}"
+  NAME="$(basename "$(dirname "$_u")")/$(basename "$_u")"
+fi
+[[ "$NAME" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] \
+  || die "invalid name '$NAME' (owner/repo; letters, digits, . _ - only)"
 CFG="suts/${NAME}.env"
 [[ ! -f "$CFG" || $FORCE -eq 1 ]] || die "${CFG} already exists (use --force to overwrite)"
 
-# --- Clone (reuse an existing clone) ---
+# --- Clone (reuse an existing, finished clone) ---
+# Blobless clone (--filter=blob:none): the full commit history (detect, commits) but file contents
+# only for the checked-out commit; older contents are fetched on demand. Much faster for big repos.
 DIR="sut/${NAME}"
 if [[ -d "${DIR}/.git" ]]; then
+  # --git-dir: on a broken .git, "git -C" would silently fall back to the pipeline repo itself.
+  git --git-dir="${DIR}/.git" rev-parse --verify -q HEAD >/dev/null \
+    && [[ -n "$(ls -A "$DIR" | grep -vx .git)" ]] \
+    || die "${DIR} is a clone that is not finished (still running, or stopped): wait for it, or delete ${DIR} and rerun"
   echo "[addsut] Reusing existing clone ${DIR}"
 else
-  git clone -q "$URL" "$DIR"
+  echo "[addsut] Cloning ${URL} into ${DIR} (blobless; big repos take a few minutes)..."
+  git clone -q --filter=blob:none "$URL" "$DIR"
 fi
 BRANCH="$(git -C "$DIR" symbolic-ref --short HEAD 2>/dev/null || echo main)"
 
@@ -89,7 +103,7 @@ done
 HELPER_PKG="${pkg:+${pkg}.}benchmark"
 
 # --- Write config + per-SUT folders ---
-mkdir -p suts "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}" "pipeline-output/${NAME}"
+mkdir -p "$(dirname "$CFG")" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}" "pipeline-output/${NAME}"
 # Every value is shell-quoted (printf %q), so spaces and shell characters (& # $ ...) survive sourcing.
 q() { printf %q "$1"; }
 {

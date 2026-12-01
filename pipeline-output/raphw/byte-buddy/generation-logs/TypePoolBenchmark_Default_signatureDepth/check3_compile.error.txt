@@ -1,0 +1,16 @@
+[ERROR] COMPILATION ERROR : 
+[ERROR] net/bytebuddy/pool/TypePoolBenchmark_Default_signatureDepth.java:[11,55] cannot find symbol
+  symbol:   method ofClassPath()
+  location: class net.bytebuddy.pool.TypePool.Default
+[ERROR] net/bytebuddy/pool/TypePoolBenchmark_Default_signatureDepth.java:[15,24] cannot find symbol
+  symbol:   method signatureDepth()
+  location: variable typePool of type net.bytebuddy.pool.TypePool
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.10.1:compile (default-compile) on project byte-buddy-benchmark: Compilation failure: Compilation failure: 
+[ERROR] net/bytebuddy/pool/TypePoolBenchmark_Default_signatureDepth.java:[11,55] cannot find symbol
+[ERROR]   symbol:   method ofClassPath()
+[ERROR]   location: class net.bytebuddy.pool.TypePool.Default
+[ERROR] net/bytebuddy/pool/TypePoolBenchmark_Default_signatureDepth.java:[15,24] cannot find symbol
+[ERROR]   symbol:   method signatureDepth()
+[ERROR]   location: variable typePool of type net.bytebuddy.pool.TypePool
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :byte-buddy-benchmark

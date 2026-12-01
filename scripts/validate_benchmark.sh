@@ -3,7 +3,7 @@
 #: Checks that an existing benchmark really calls the target method/overload. Prints PASS/FAIL.
 #:
 #: Commands:
-#:   B=sut/byte-buddy/byte-buddy-benchmark/src/main/java/net/bytebuddy/dynamic/loading
+#:   B=sut/raphw/byte-buddy/byte-buddy-benchmark/src/main/java/net/bytebuddy/dynamic/loading
 #:   validate $B/ClassLoadingStrategyBenchmark_opened.java 'opened()'
 #:   validate $B/ClassLoadingStrategyBenchmark_load_ClassLoader_Map.java 'load(ClassLoader,Map)'
 #:   validate $B/ClassLoadingStrategyBenchmark_with_Factory.java 'with(Factory)' <ClassLoadingStrategy.java>
@@ -30,7 +30,7 @@ if [[ $# -lt 2 || $# -gt 3 ]]; then
   echo "  argument shaped like \"target.someSutMethod()\" can be resolved via"
   echo "  that method's return type declared there, not just methods declared"
   echo "  in the benchmark file itself."
-  echo "  Example: $0 sut/byte-buddy/byte-buddy-benchmark/.../FooBenchmark_hashOf_Object.java 'hashOf(Object)' sut/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/Foo.java"
+  echo "  Example: $0 sut/raphw/byte-buddy/byte-buddy-benchmark/.../FooBenchmark_hashOf_Object.java 'hashOf(Object)' sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/Foo.java"
   exit 2
 fi
 

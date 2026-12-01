@@ -1,0 +1,292 @@
+[
+  {
+    "sut_commit_id": "ead4d90",
+    "jmhVersion": "1.37",
+    "benchmark": "net.bytebuddy.dynamic.loading.ClassLoadingStrategyBenchmark_opened.openedChildFirst",
+    "mode": "thrpt",
+    "threads": 1,
+    "forks": 3,
+    "jvm": "C:\\Program Files\\Microsoft\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    "jvmArgs": [],
+    "jdkVersion": "21.0.12.1",
+    "vmName": "OpenJDK 64-Bit Server VM",
+    "vmVersion": "21.0.12.1+1-LTS",
+    "warmupIterations": 3,
+    "warmupTime": "1 s",
+    "warmupBatchSize": 1,
+    "measurementIterations": 3,
+    "measurementTime": "1 s",
+    "measurementBatchSize": 1,
+    "primaryMetric": {
+      "score": 102451866.76146704,
+      "scoreError": 29447866.255041797,
+      "scoreConfidence": [
+        73004000.50642525,
+        131899733.01650883
+      ],
+      "scorePercentiles": {
+        "0.0": 78396237.16905063,
+        "50.0": 98640266.11908437,
+        "90.0": 129561725.60722238,
+        "95.0": 129561725.60722238,
+        "99.0": 129561725.60722238,
+        "99.9": 129561725.60722238,
+        "99.99": 129561725.60722238,
+        "99.999": 129561725.60722238,
+        "99.9999": 129561725.60722238,
+        "100.0": 129561725.60722238
+      },
+      "scoreUnit": "ops/s",
+      "rawData": [
+        [
+          98640266.11908437,
+          121016343.55850652,
+          116619273.44852778
+        ],
+        [
+          129561725.60722238,
+          107987717.94036174,
+          94604930.1480537
+        ],
+        [
+          92671421.35703439,
+          78396237.16905063,
+          82568885.50536196
+        ]
+      ]
+    },
+    "secondaryMetrics": {}
+  },
+  {
+    "sut_commit_id": "ead4d90",
+    "jmhVersion": "1.37",
+    "benchmark": "net.bytebuddy.dynamic.loading.ClassLoadingStrategyBenchmark_opened.openedChildFirstPersistent",
+    "mode": "thrpt",
+    "threads": 1,
+    "forks": 3,
+    "jvm": "C:\\Program Files\\Microsoft\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    "jvmArgs": [],
+    "jdkVersion": "21.0.12.1",
+    "vmName": "OpenJDK 64-Bit Server VM",
+    "vmVersion": "21.0.12.1+1-LTS",
+    "warmupIterations": 3,
+    "warmupTime": "1 s",
+    "warmupBatchSize": 1,
+    "measurementIterations": 3,
+    "measurementTime": "1 s",
+    "measurementBatchSize": 1,
+    "primaryMetric": {
+      "score": 81792029.50676759,
+      "scoreError": 15271132.962602466,
+      "scoreConfidence": [
+        66520896.54416512,
+        97063162.46937005
+      ],
+      "scorePercentiles": {
+        "0.0": 64220356.56345709,
+        "50.0": 81197203.82962385,
+        "90.0": 91991786.1694133,
+        "95.0": 91991786.1694133,
+        "99.0": 91991786.1694133,
+        "99.9": 91991786.1694133,
+        "99.99": 91991786.1694133,
+        "99.999": 91991786.1694133,
+        "99.9999": 91991786.1694133,
+        "100.0": 91991786.1694133
+      },
+      "scoreUnit": "ops/s",
+      "rawData": [
+        [
+          91938488.40506883,
+          81623003.12463973,
+          78975315.3190841
+        ],
+        [
+          91991786.1694133,
+          64220356.56345709,
+          80599673.41779603
+        ],
+        [
+          74630563.5066332,
+          90951875.2251922,
+          81197203.82962385
+        ]
+      ]
+    },
+    "secondaryMetrics": {}
+  },
+  {
+    "sut_commit_id": "ead4d90",
+    "jmhVersion": "1.37",
+    "benchmark": "net.bytebuddy.dynamic.loading.ClassLoadingStrategyBenchmark_opened.openedInjection",
+    "mode": "thrpt",
+    "threads": 1,
+    "forks": 3,
+    "jvm": "C:\\Program Files\\Microsoft\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    "jvmArgs": [],
+    "jdkVersion": "21.0.12.1",
+    "vmName": "OpenJDK 64-Bit Server VM",
+    "vmVersion": "21.0.12.1+1-LTS",
+    "warmupIterations": 3,
+    "warmupTime": "1 s",
+    "warmupBatchSize": 1,
+    "measurementIterations": 3,
+    "measurementTime": "1 s",
+    "measurementBatchSize": 1,
+    "primaryMetric": {
+      "score": 514631197.6359994,
+      "scoreError": 228167707.9387268,
+      "scoreConfidence": [
+        286463489.69727254,
+        742798905.5747262
+      ],
+      "scorePercentiles": {
+        "0.0": 359146459.7699734,
+        "50.0": 467908154.4411846,
+        "90.0": 744753004.7858107,
+        "95.0": 744753004.7858107,
+        "99.0": 744753004.7858107,
+        "99.9": 744753004.7858107,
+        "99.99": 744753004.7858107,
+        "99.999": 744753004.7858107,
+        "99.9999": 744753004.7858107,
+        "100.0": 744753004.7858107
+      },
+      "scoreUnit": "ops/s",
+      "rawData": [
+        [
+          547223605.0048313,
+          744753004.7858107,
+          703909979.333672
+        ],
+        [
+          379064431.89726585,
+          359146459.7699734,
+          451621537.75699085
+        ],
+        [
+          467908154.4411846,
+          427284106.457815,
+          550769499.2764508
+        ]
+      ]
+    },
+    "secondaryMetrics": {}
+  },
+  {
+    "sut_commit_id": "ead4d90",
+    "jmhVersion": "1.37",
+    "benchmark": "net.bytebuddy.dynamic.loading.ClassLoadingStrategyBenchmark_opened.openedWrapper",
+    "mode": "thrpt",
+    "threads": 1,
+    "forks": 3,
+    "jvm": "C:\\Program Files\\Microsoft\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    "jvmArgs": [],
+    "jdkVersion": "21.0.12.1",
+    "vmName": "OpenJDK 64-Bit Server VM",
+    "vmVersion": "21.0.12.1+1-LTS",
+    "warmupIterations": 3,
+    "warmupTime": "1 s",
+    "warmupBatchSize": 1,
+    "measurementIterations": 3,
+    "measurementTime": "1 s",
+    "measurementBatchSize": 1,
+    "primaryMetric": {
+      "score": 84194954.42858994,
+      "scoreError": 20172501.08325882,
+      "scoreConfidence": [
+        64022453.34533112,
+        104367455.51184876
+      ],
+      "scorePercentiles": {
+        "0.0": 66591751.16439586,
+        "50.0": 83702164.48514943,
+        "90.0": 101503236.65443306,
+        "95.0": 101503236.65443306,
+        "99.0": 101503236.65443306,
+        "99.9": 101503236.65443306,
+        "99.99": 101503236.65443306,
+        "99.999": 101503236.65443306,
+        "99.9999": 101503236.65443306,
+        "100.0": 101503236.65443306
+      },
+      "scoreUnit": "ops/s",
+      "rawData": [
+        [
+          83702164.48514943,
+          68537484.66693935,
+          66591751.16439586
+        ],
+        [
+          76291877.57717958,
+          90957099.33845742,
+          95335081.16993876
+        ],
+        [
+          101503236.65443306,
+          92157158.39155617,
+          82678736.40925989
+        ]
+      ]
+    },
+    "secondaryMetrics": {}
+  },
+  {
+    "sut_commit_id": "ead4d90",
+    "jmhVersion": "1.37",
+    "benchmark": "net.bytebuddy.dynamic.loading.ClassLoadingStrategyBenchmark_opened.openedWrapperPersistent",
+    "mode": "thrpt",
+    "threads": 1,
+    "forks": 3,
+    "jvm": "C:\\Program Files\\Microsoft\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    "jvmArgs": [],
+    "jdkVersion": "21.0.12.1",
+    "vmName": "OpenJDK 64-Bit Server VM",
+    "vmVersion": "21.0.12.1+1-LTS",
+    "warmupIterations": 3,
+    "warmupTime": "1 s",
+    "warmupBatchSize": 1,
+    "measurementIterations": 3,
+    "measurementTime": "1 s",
+    "measurementBatchSize": 1,
+    "primaryMetric": {
+      "score": 84733668.30860473,
+      "scoreError": 20495548.509084698,
+      "scoreConfidence": [
+        64238119.79952003,
+        105229216.81768943
+      ],
+      "scorePercentiles": {
+        "0.0": 68402603.11334082,
+        "50.0": 82156374.29058322,
+        "90.0": 104298490.50488512,
+        "95.0": 104298490.50488512,
+        "99.0": 104298490.50488512,
+        "99.9": 104298490.50488512,
+        "99.99": 104298490.50488512,
+        "99.999": 104298490.50488512,
+        "99.9999": 104298490.50488512,
+        "100.0": 104298490.50488512
+      },
+      "scoreUnit": "ops/s",
+      "rawData": [
+        [
+          96698003.89282024,
+          104298490.50488512,
+          93659469.92261761
+        ],
+        [
+          82156374.29058322,
+          80204129.8075253,
+          69273137.54644705
+        ],
+        [
+          88972931.7804203,
+          78937873.91880284,
+          68402603.11334082
+        ]
+      ]
+    },
+    "secondaryMetrics": {}
+  }
+]

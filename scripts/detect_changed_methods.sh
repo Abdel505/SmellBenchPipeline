@@ -1,9 +1,10 @@
 #!/bin/bash
 #: Usage: bash scripts/detect_changed_methods.sh            (shortcut: detect)
-#: Diffs the SUT's HEAD~1..HEAD and lists changed methods ->
+#: Diffs the SUT's HEAD~1..HEAD (or AST_BASE_REV..HEAD) and lists changed methods ->
+#: Two chosen commits: compare <new> <old>  (= go <new> + AST_BASE_REV=<old> detect + collect)
 #:   pipeline-output/<sut>/{added,modified,deleted}_methods.txt
 #:
-#: Run after: source sut.env   (points SUT_GIT_DIR/SUT_SRC_* at byte-buddy)
+#: Run after: source sut.env   (points SUT_GIT_DIR/SUT_SRC_* at the loaded SUT, e.g. raphw/byte-buddy)
 #:
 #: Commands:
 #:   detect                 # diff the currently checked-out SUT commit vs its parent
@@ -27,8 +28,9 @@ echo "[detect_changed_methods] Detecting changed Java source files..."
 echo "[detect_changed_methods] SUT_GIT_DIR=${SUT_GIT_DIR}"
 echo "[detect_changed_methods] SUT_SRC_ROOT=${SUT_SRC_ROOT}"
 
-# Detect changed Java source files in latest commit
-git -C "${SUT_GIT_DIR}" diff HEAD~1 HEAD --name-only \
+# Detect changed Java source files between the old commit (AST_BASE_REV, default HEAD~1) and HEAD.
+# The same AST_BASE_REV is the old side of the method comparison below (shortcut: compare <new> <old>).
+git -C "${SUT_GIT_DIR}" diff "${AST_BASE_REV:-HEAD~1}" HEAD --name-only \
   | grep -E "${SUT_SRC_FILTER}" \
   > "${SUT_OUTPUT_DIR}/changed_files.txt" || true
 

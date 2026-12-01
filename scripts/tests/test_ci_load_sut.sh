@@ -5,11 +5,12 @@ source scripts/tests/lib_assert.sh
 unset SUT_NAME
 
 ENVF="$(mktemp)"; trap 'rm -f "$ENVF"' EXIT
-out="$(SUT=byte-buddy GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh 2>&1)"; rc=$?
+out="$(SUT=raphw/byte-buddy GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh 2>&1)"; rc=$?
 assert_eq 0 "$rc" "byte-buddy loads"
 env_txt="$(cat "$ENVF")"
-assert_contains "$env_txt" "SUT_NAME=byte-buddy" "SUT_NAME exported"
-assert_contains "$env_txt" "/data/byte-buddy" "SUT_DATA_DIR exported"
+assert_contains "$env_txt" "SUT_NAME=raphw/byte-buddy" "SUT_NAME exported"
+assert_contains "$env_txt" "SUT_SLUG=raphw__byte-buddy" "SUT_SLUG exported for artifact names"
+assert_contains "$env_txt" "/data/raphw/byte-buddy" "SUT_DATA_DIR exported"
 assert_contains "$env_txt" 'SUT_SRC_FILTER=byte-buddy-dep/src/main/java.*\.java$' "SUT_SRC_FILTER exported verbatim"
 assert_contains "$out" "already cloned" "existing clone is reused"
 

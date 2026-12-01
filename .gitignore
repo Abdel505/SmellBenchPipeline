@@ -64,9 +64,9 @@ EvoBench/
 
 # External SUT checkout (byte-buddy or any other SUT — cloned locally, not tracked)
 /sut/*
-sut/byte-buddy/*
-sut/byte-buddy/byte-buddy-dep/
-!sut/byte-buddy/byte-buddy-benchmarks/
+sut/raphw/byte-buddy/*
+sut/raphw/byte-buddy/byte-buddy-dep/
+!sut/raphw/byte-buddy/byte-buddy-benchmarks/
 
 # Backup folder
 backup/

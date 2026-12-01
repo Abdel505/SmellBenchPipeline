@@ -231,7 +231,7 @@ JMH_OUT="${ROOT_DIR}/build/jmh-classes"
 
 # Windows java/javac need C:/... paths and ';' as classpath separator.
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) winpath() { cygpath -m "$1"; }; SEP=";"; MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat" ;;
+  MINGW*|MSYS*|CYGWIN*) winpath() { local p; p="$(cygpath -m "$1")"; echo "${p#//\?/}"; }; SEP=";"; MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat" ;;
   *)                    winpath() { echo "$1"; };       SEP=":"; MVNW="./mvnw";     GRADLEW="./gradlew" ;;
 esac
 

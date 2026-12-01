@@ -1,0 +1,6 @@
+[ERROR] COMPILATION ERROR : 
+[ERROR] net/bytebuddy/pool/TypePoolBenchmark_Default_signatureDepth.java:[13,32] signatureDepth() has private access in net.bytebuddy.pool.TypePool.Default
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.10.1:compile (default-compile) on project byte-buddy-benchmark: Compilation failure
+[ERROR] net/bytebuddy/pool/TypePoolBenchmark_Default_signatureDepth.java:[13,32] signatureDepth() has private access in net.bytebuddy.pool.TypePool.Default
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :byte-buddy-benchmark

@@ -9,7 +9,7 @@
 #: Needs in .env: BENCH_API_KEY, BENCH_ENDPOINT (optional BENCH_MODEL)
 #:
 #: Commands:
-#:   genbench sut/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/dynamic/loading/ClassLoadingStrategy.java 'opened()'
+#:   genbench sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/dynamic/loading/ClassLoadingStrategy.java 'opened()'
 #:   genbench <file.java> 'load(ClassLoader,Map)'   # overloads: quote the param-qualified id
 #:   genbench <file.java> getJavaVersion            # bare name also works
 set -euo pipefail
@@ -29,7 +29,7 @@ fi
 # --- Args validation ---
 if [[ $# -ne 2 ]]; then
   echo "Usage: $0 <java_source_file> <method_name>"
-  echo "  Example: $0 sut/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java getJavaVersion"
+  echo "  Example: $0 sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java getJavaVersion"
   echo "  Example (overloaded): $0 .../ClassFileVersion.java 'ofMinorMajor(int,int)'"
   exit 1
 fi
@@ -45,7 +45,7 @@ source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 # Build wrappers: .cmd/.bat on Windows (Git Bash), plain scripts elsewhere (CI).
 # Windows java/javac need C:/... paths and ';' as classpath separator.
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat"; winpath() { cygpath -m "$1"; }; SEP=";" ;;
+  MINGW*|MSYS*|CYGWIN*) MVNW="./mvnw.cmd"; GRADLEW="./gradlew.bat"; winpath() { local p; p="$(cygpath -m "$1")"; echo "${p#//\?/}"; }; SEP=";" ;;   # drop the //?/ long-path prefix: Java rejects it
   *)                    MVNW="./mvnw";     GRADLEW="./gradlew";     winpath() { echo "$1"; };       SEP=":" ;;
 esac
 

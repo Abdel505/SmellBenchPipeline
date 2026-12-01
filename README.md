@@ -33,7 +33,7 @@ SUT commit ─► detect ─► collect ─► smells (LLM) ─► filter ─►
 ## Setup (once)
 
 ```bash
-git clone https://github.com/raphw/byte-buddy sut/byte-buddy   # the default SUT
+git clone https://github.com/raphw/byte-buddy sut/raphw/byte-buddy   # the default SUT (raphw/byte-buddy)
 source sut.env                                                 # loads the SUT config + shortcuts
 ```
 
@@ -41,11 +41,11 @@ Run `source sut.env` again in every new terminal. It loads the short commands be
 
 ## Adding a new repo
 
-Each repo has its own config file, `suts/<name>.env`, and its own data folders. `addsut` creates all of it:
+Each repo is named `owner/repo` (as on GitHub) and has its own config file, `suts/<owner>/<repo>.env`, and its own data folders. `addsut` creates all of it:
 
 ```bash
-addsut https://github.com/someone/my-project      # clone into sut/my-project + write suts/my-project.env
-SUT=my-project source sut.env                     # switch to it (byte-buddy: SUT=byte-buddy source sut.env)
+addsut https://github.com/someone/my-project      # clone into sut/someone/my-project + write suts/someone/my-project.env
+SUT=someone/my-project source sut.env             # switch to it (a repo name works when only one owner has it: SUT=gson)
 suts                                              # list repos; * = the loaded one
 ```
 
@@ -117,15 +117,18 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 
 ## CI/CD (GitHub Actions)
 
-`.github/workflows/build.yml` runs the whole pipeline on GitHub on every push to `main` (for byte-buddy). You can also start it by hand: **Actions → Run workflow**, and type the repo name in **sut** (any `suts/<name>.env` that is committed).
+`.github/workflows/build.yml` runs the whole pipeline on GitHub when the **SUT's repository** gets a push, not this one. The SUT's fork (e.g. `Abdel505/byte-buddy`) has a small caller workflow that runs `build.yml` on each push to its `master`, for exactly the pushed commit. The caller to copy is in the comment at the top of `build.yml`. A push to this pipeline repo does **not** start a run. You can still start one by hand here: **Actions → Run workflow**, and type the SUT in **sut** as `owner/repo` (any committed `suts/<owner>/<repo>.env`).
 
 | Job | Steps |
 |---|---|
 | 1. `pipeline` | detect → collect → smells → filter → matrix (with `MAX_METHODS` / `MAX_TEMPLATES` = 2 by default) |
 | 2. `benchmarks` | runs the benchmark of the **first coverage-matrix entry** with plain JMH, then commits the results |
 
-When CI finishes, a bot commits the results to `main`, with `[skip ci]` in the message so the commit doesn't start another run:
-`data/<sut>/coverage-matrix.csv`, `data/<sut>/best-result.json`, `benchmarks/<sut>/`, `bench-reports/<sut>/`, `pipeline-output/<sut>/`.
+When CI finishes, a bot commits the results, with `[skip ci]` in the message so the commit doesn't start another run:
+`data/<sut>/coverage-matrix.csv`, `data/<sut>/best-result.json`, `benchmarks/<sut>/`, `bench-reports/<sut>/`, `pipeline-output/<sut>/` (`<sut>` = `owner/repo`).
+- **Run started by the SUT fork:** to the fork's `smellbench-results` branch (the fork's token cannot push here). The next run restores the baseline from that branch first.
+- **Manual run in this repo:** to this repo's branch, as before.
+
 You can browse them directly on GitHub.
 
 Keys are stored as **repository secrets**, never in the code.
@@ -145,7 +148,7 @@ Keys are stored as **repository secrets**, never in the code.
 | `smell-checker/` | The LLM smell checker and the 17 smell families (`generalized_templates.json`) |
 | `tools/` | Config guard, bootstrap comparison and dashboard generator |
 | `libs/` | Tool jars: AST generator, Chat2Benchmark, JMH / AMBER |
-| `suts/` | One config file per repo (`<name>.env`): URL, branch, modules, build command |
+| `suts/` | One config file per repo (`<owner>/<repo>.env`): URL, branch, modules, build command |
 | `benchmarks/<sut>/` | **All generated benchmarks** (tracked). They're copied into the SUT before each run |
 | `data/<sut>/` | `coverage-matrix.csv` (method → benchmark) and `best-result.json` (baselines) |
 | `bench-reports/<sut>/` | Dashboards and statistics for each run |

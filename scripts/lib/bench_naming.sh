@@ -104,6 +104,17 @@ sanitize_method_id() {
   safe="${safe//\$/_}"
   safe="$(sed 's/[^A-Za-z0-9_]/_/g' <<< "$safe")"
   safe="${safe%_}"
+  # Long ids (deep nested classes, long parameter lists) make file paths go past
+  # Windows' 260-char limit, which breaks Java tools. Cap the suffix: keep the
+  # start and add a hash of the full method id, so overloads stay unique and
+  # the same id always gives the same name. The full id stays in the matrix.
+  local max=60
+  if (( ${#safe} > max )); then
+    local hash
+    hash="$(printf '%s' "$method_id" | md5sum | cut -c1-8)"
+    safe="${safe:0:$((max - 9))}"
+    safe="${safe%_}_${hash}"
+  fi
   echo "$safe"
 }
 
@@ -129,7 +140,7 @@ bench_package_for() {
 
 # Prints the benchmark directory for production file $1: BENCH_SRC_ROOT plus
 # the production package as a path, e.g.
-#   sut/byte-buddy/byte-buddy-benchmark/src/main/java/net/bytebuddy/dynamic/loading
+#   sut/raphw/byte-buddy/byte-buddy-benchmark/src/main/java/net/bytebuddy/dynamic/loading
 bench_dir_for() {
   local java_file="$1"
   local package

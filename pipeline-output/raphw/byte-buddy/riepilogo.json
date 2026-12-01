@@ -1,0 +1,156 @@
+[
+  {
+    "bench_class": "ClassFileVersionBenchmark_getJavaVersion",
+    "method_id": "getJavaVersion",
+    "source": "C:/Users/Pc/OneDrive - Universit\u00e0 di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java",
+    "sut": "byte-buddy",
+    "sut_commit": "efa9aa1",
+    "model": "gpt-4.1-mini",
+    "status": "SUCCESS",
+    "fix_rounds": 0,
+    "checks": [
+      {
+        "round": 0,
+        "result": "pass"
+      }
+    ],
+    "logs": "C:/Users/Pc/OneDrive - Universit\u00e0 di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/pipeline-output/byte-buddy/generation-logs/ClassFileVersionBenchmark_getJavaVersion",
+    "finished_at": "2026-11-30T14:24:49"
+  },
+  {
+    "bench_class": "PluginBenchmark_getManifest",
+    "method_id": "getManifest()",
+    "source": "byte-buddy-dep/src/main/java/net/bytebuddy/build/Plugin.java",
+    "sut": "byte-buddy",
+    "sut_commit": "efa9aa1",
+    "model": "gpt-4.1-mini",
+    "status": "SUCCESS",
+    "fix_rounds": 1,
+    "checks": [
+      {
+        "round": 0,
+        "result": "compile"
+      },
+      {
+        "round": 1,
+        "result": "pass"
+      }
+    ],
+    "logs": "pipeline-output/byte-buddy/generation-logs/PluginBenchmark_getManifest",
+    "finished_at": "2026-11-30T16:50:18"
+  },
+  {
+    "bench_class": "PluginBenchmark_getName",
+    "method_id": "getName()",
+    "source": "byte-buddy-dep/src/main/java/net/bytebuddy/build/Plugin.java",
+    "sut": "byte-buddy",
+    "sut_commit": "efa9aa1",
+    "model": "gpt-4.1-mini",
+    "status": "FAILED",
+    "fix_rounds": 5,
+    "checks": [
+      {
+        "round": 0,
+        "result": "compile"
+      },
+      {
+        "round": 1,
+        "result": "compile"
+      },
+      {
+        "round": 2,
+        "result": "compile"
+      },
+      {
+        "round": 3,
+        "result": "compile"
+      },
+      {
+        "round": 4,
+        "result": "compile"
+      },
+      {
+        "round": 5,
+        "result": "compile"
+      }
+    ],
+    "logs": "pipeline-output/byte-buddy/generation-logs/PluginBenchmark_getName",
+    "finished_at": "2026-11-30T16:55:04"
+  },
+  {
+    "bench_class": "PluginBenchmark_make",
+    "method_id": "make()",
+    "source": "byte-buddy-dep/src/main/java/net/bytebuddy/build/Plugin.java",
+    "sut": "byte-buddy",
+    "sut_commit": "efa9aa1",
+    "model": "gpt-4.1-mini",
+    "status": "FAILED",
+    "fix_rounds": 5,
+    "checks": [
+      {
+        "round": 0,
+        "result": "compile"
+      },
+      {
+        "round": 1,
+        "result": "method-target"
+      },
+      {
+        "round": 2,
+        "result": "compile"
+      },
+      {
+        "round": 3,
+        "result": "method-target"
+      },
+      {
+        "round": 4,
+        "result": "compile"
+      },
+      {
+        "round": 5,
+        "result": "compile"
+      }
+    ],
+    "logs": "pipeline-output/byte-buddy/generation-logs/PluginBenchmark_make",
+    "finished_at": "2026-11-30T17:00:20"
+  },
+  {
+    "bench_class": "TypePoolBenchmark_Default_signatureDepth",
+    "method_id": "Default.signatureDepth()",
+    "source": "byte-buddy-dep/src/main/java/net/bytebuddy/pool/TypePool.java",
+    "sut": "raphw/byte-buddy",
+    "sut_commit": "74b23dc",
+    "model": "gpt-4.1-mini",
+    "status": "FAILED",
+    "fix_rounds": 5,
+    "checks": [
+      {
+        "round": 0,
+        "result": "compile"
+      },
+      {
+        "round": 1,
+        "result": "method-target"
+      },
+      {
+        "round": 2,
+        "result": "compile"
+      },
+      {
+        "round": 3,
+        "result": "compile"
+      },
+      {
+        "round": 4,
+        "result": "compile"
+      },
+      {
+        "round": 5,
+        "result": "compile"
+      }
+    ],
+    "logs": "pipeline-output/raphw/byte-buddy/generation-logs/TypePoolBenchmark_Default_signatureDepth",
+    "finished_at": "2026-12-01T15:42:49"
+  }
+]

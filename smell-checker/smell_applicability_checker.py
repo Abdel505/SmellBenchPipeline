@@ -41,7 +41,7 @@ else:
 # --- CONFIGURATION ---
 # Per-SUT folder: SUT_OUTPUT_DIR is exported by sut.env / load_sut (and by CI's ci_load_sut.sh).
 OUTPUT_DIR = os.environ.get("SUT_OUTPUT_DIR") or os.path.join(
-    "pipeline-output", os.environ.get("SUT") or os.environ.get("SUT_NAME") or "byte-buddy")
+    "pipeline-output", os.environ.get("SUT") or os.environ.get("SUT_NAME") or "raphw/byte-buddy")
 TARGET_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-targets.json")
 TEMPLATES_JSON_PATH   = "smell-checker/generalized_templates.json"
 OUTPUT_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-results.json")

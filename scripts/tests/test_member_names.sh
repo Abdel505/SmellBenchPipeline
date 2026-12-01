@@ -11,7 +11,7 @@ trap 'rm -rf "$TMP" "pipeline-output/${NAME}" "sut/${NAME}" "suts/${NAME}.env" "
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) winpath() { cygpath -m "$1"; } ;; *) winpath() { echo "$1"; } ;; esac
 
 # --- naming helpers (scripts/lib/bench_naming.sh) ---
-SUT=byte-buddy source scripts/lib/bench_naming.sh
+SUT=raphw/byte-buddy source scripts/lib/bench_naming.sh
 assert_eq 'net/x/Foo|run(int)'          "$(split_method_entry 'net/x/Foo.run(int)')"         "split: top-level method"
 assert_eq 'net/x/Foo|<init>(int)'       "$(split_method_entry 'net/x/Foo.<init>(int)')"      "split: constructor"
 assert_eq 'net/x/Foo|Bar.run(int)'      "$(split_method_entry 'net/x/Foo$Bar.run(int)')"     "split: nested class"

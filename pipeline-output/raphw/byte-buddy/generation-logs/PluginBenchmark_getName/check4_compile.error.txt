@@ -1,0 +1,40 @@
+[ERROR] COMPILATION ERROR : 
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[4,34] cannot find symbol
+  symbol:   class ForByteArray
+  location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[5,34] cannot find symbol
+  symbol:   class ForFile
+  location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[6,34] cannot find symbol
+  symbol:   class ForJarEntry
+  location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[18,25] cannot find symbol
+  symbol:   class SourceElement
+  location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[19,25] cannot find symbol
+  symbol:   class SourceElement
+  location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[20,25] cannot find symbol
+  symbol:   class SourceElement
+  location: interface net.bytebuddy.build.Plugin
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.10.1:compile (default-compile) on project byte-buddy-benchmark: Compilation failure: Compilation failure: 
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[4,34] cannot find symbol
+[ERROR]   symbol:   class ForByteArray
+[ERROR]   location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[5,34] cannot find symbol
+[ERROR]   symbol:   class ForFile
+[ERROR]   location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[6,34] cannot find symbol
+[ERROR]   symbol:   class ForJarEntry
+[ERROR]   location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[18,25] cannot find symbol
+[ERROR]   symbol:   class SourceElement
+[ERROR]   location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[19,25] cannot find symbol
+[ERROR]   symbol:   class SourceElement
+[ERROR]   location: interface net.bytebuddy.build.Plugin
+[ERROR] net/bytebuddy/build/PluginBenchmark_getName.java:[20,25] cannot find symbol
+[ERROR]   symbol:   class SourceElement
+[ERROR]   location: interface net.bytebuddy.build.Plugin
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :byte-buddy-benchmark

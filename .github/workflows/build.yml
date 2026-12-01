@@ -1,15 +1,14 @@
 name: Build and Run Benchmark Tests
 
+# UPDATE_4 task 1: runs on the SUT's repository, not on this one. A push here no longer starts
+# the pipeline; the SUT fork's push does (workflow_call below). workflow_dispatch stays for manual tests.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       sut:
-        description: "Which SUT to run (a suts/<name>.env file)"
+        description: "Which SUT to run: owner/repo of suts/<owner>/<repo>.env (a unique repo name also works)"
         type: string
-        default: byte-buddy
+        default: raphw/byte-buddy
       method_scope:
         description: "Which changed methods to process"
         type: choice
@@ -26,16 +25,77 @@ on:
         description: "Smell templates to check per method: all, or the first N"
         type: string
         default: '2'
+  # Option A (UPDATE_4 task 1): the SUT's own repo (a fork) calls this workflow on each push.
+  # Caller, saved in the fork as .github/workflows/smellbench.yml:
+  #
+  #   name: SmellBench
+  #   on:
+  #     push:
+  #       branches: [master]          # the fork's main branch (not smellbench-results)
+  #     workflow_dispatch:
+  #       inputs:
+  #         sut_ref: { type: string, description: "Commit to analyse (empty = pushed/latest)", default: '' }
+  #   jobs:
+  #     smellbench:
+  #       permissions: { contents: write }   # job 2 pushes to the fork's results branch
+  #       uses: Abdel505/SmellBenchPipeline/.github/workflows/build.yml@main
+  #       with:
+  #         sut: raphw/byte-buddy      # owner/repo of the SUT config (suts/raphw/byte-buddy.env)
+  #         sut_repo: ${{ github.repository }}
+  #         sut_ref: ${{ inputs.sut_ref || github.sha }}
+  #       secrets: inherit
+  #
+  # The fork also needs: an environment "Secrets" with LLM_API_KEY, BENCH_API_KEY, BENCH_ENDPOINT,
+  # BENCH_MODEL, and the variables LLM_ENDPOINT, LLM_MODEL (Settings → Environments / Variables).
+  workflow_call:
+    inputs:
+      sut:
+        description: "Which SUT config to use: owner/repo (suts/<owner>/<repo>.env)"
+        type: string
+        required: true
+      sut_repo:
+        description: "owner/repo of the calling SUT fork (cloned instead of SUT_REPO_URL; results go to its results branch)"
+        type: string
+        required: true
+      sut_ref:
+        description: "The SUT commit to analyse (the pushed SHA)"
+        type: string
+        required: true
+      pipeline_repo:
+        description: "Where this pipeline's code lives"
+        type: string
+        default: Abdel505/SmellBenchPipeline
+      pipeline_ref:
+        description: "Pipeline branch/tag/SHA to run (empty = its default branch)"
+        type: string
+        default: ''
+      results_branch:
+        description: "Branch of the SUT fork that keeps the pipeline state"
+        type: string
+        default: smellbench-results
+      method_scope:
+        type: string
+        default: both
+      max_methods:
+        type: string
+        default: '2'
+      max_templates:
+        type: string
+        default: '2'
 
 # One pipeline run per branch and SUT at a time (both jobs write data/<sut>/ and push).
 concurrency:
-  group: pipeline-${{ github.ref }}-${{ inputs.sut || 'byte-buddy' }}
+  group: pipeline-${{ github.ref }}-${{ inputs.sut || 'raphw/byte-buddy' }}
   cancel-in-progress: false
 
 # The SUT to run; everything else (repo, paths, build) comes from suts/<SUT>.env.
-# Push runs use byte-buddy; manual runs use the "sut" input.
+# Manual runs use the "sut" input.
+# SUT_REPO is set only when a SUT fork calls this workflow (Option A); empty = classic mode.
 env:
-  SUT: ${{ inputs.sut || 'byte-buddy' }}
+  SUT: ${{ inputs.sut || 'raphw/byte-buddy' }}
+  SUT_REPO: ${{ inputs.sut_repo || '' }}
+  SUT_REF: ${{ inputs.sut_ref || '' }}
+  RESULTS_BRANCH: ${{ inputs.results_branch || 'smellbench-results' }}
 
 jobs:
 
@@ -46,14 +106,24 @@ jobs:
     environment: Secrets
 
     steps:
-      - name: Checkout Repository
+      # Called from a SUT fork, github.repository is the fork: check out the pipeline explicitly.
+      - name: Checkout pipeline
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.pipeline_repo || github.repository }}
+          ref: ${{ inputs.pipeline_ref || '' }}
           fetch-depth: 0
 
       # Exports SUT_* to later steps and clones the SUT (depth 2: detect diffs HEAD~1..HEAD).
       - name: Load SUT config + clone SUT
         run: bash scripts/ci_load_sut.sh
+
+      # Option A: the baseline, matrix and benchmarks live on the fork's results branch.
+      - name: Restore state from the SUT fork
+        if: env.SUT_REPO != ''
+        run: bash scripts/ci_stage_results.sh restore
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Set up JDK 21   # ast-generator.jar is compiled for Java 21
         uses: actions/setup-java@v4
@@ -107,10 +177,10 @@ jobs:
         with:
           name: pipeline-state
           path: |
-            pipeline-output/${{ env.SUT }}/
-            data/${{ env.SUT }}/coverage-matrix.csv
-            data/${{ env.SUT }}/best-result.json
-            benchmarks/${{ env.SUT }}/
+            pipeline-output/${{ env.SUT_NAME }}/
+            data/${{ env.SUT_NAME }}/coverage-matrix.csv
+            data/${{ env.SUT_NAME }}/best-result.json
+            benchmarks/${{ env.SUT_NAME }}/
           if-no-files-found: warn
           retention-days: 7
 
@@ -123,13 +193,23 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout Repository
+      # Called from a SUT fork, github.repository is the fork: check out the pipeline explicitly.
+      - name: Checkout pipeline
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.pipeline_repo || github.repository }}
+          ref: ${{ inputs.pipeline_ref || '' }}
           fetch-depth: 0
 
       - name: Load SUT config + clone SUT
         run: bash scripts/ci_load_sut.sh
+
+      # Before the artifact download: keeps older bench-reports; job 1's files then overwrite the rest.
+      - name: Restore state from the SUT fork
+        if: env.SUT_REPO != ''
+        run: bash scripts/ci_stage_results.sh restore
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Set up JDK 21   # ast-generator.jar is compiled for Java 21
         uses: actions/setup-java@v4
@@ -176,6 +256,7 @@ jobs:
           AMBER_TIMEOUT: "1m"
 
       - name: Commit and push results
+        if: env.SUT_REPO == ''
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -185,13 +266,20 @@ jobs:
             git commit -m "chore: update ${SUT_NAME} benchmark results [skip ci]"
           git push origin HEAD:${{ github.ref_name }}
 
+      # Option A: the fork's token cannot push to the pipeline repo; save to the fork's results branch.
+      - name: Save results to the SUT fork
+        if: env.SUT_REPO != ''
+        run: bash scripts/ci_stage_results.sh save
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Upload benchmark artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-results-${{ env.SUT }}-${{ github.sha }}
+          name: benchmark-results-${{ env.SUT_SLUG }}-${{ github.sha }}
           path: |
-            data/${{ env.SUT }}/jmh-result.json
-            data/${{ env.SUT }}/best-result.json
-            bench-reports/${{ env.SUT }}/
+            data/${{ env.SUT_NAME }}/jmh-result.json
+            data/${{ env.SUT_NAME }}/best-result.json
+            bench-reports/${{ env.SUT_NAME }}/
           retention-days: 30
