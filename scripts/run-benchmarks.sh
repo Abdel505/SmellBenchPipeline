@@ -512,6 +512,7 @@ make_dashboard() {
 }
 
 BOOTSTRAP_OUT=""
+BEST_EXISTED=0; [[ -f "${BEST_FILE}" ]] && BEST_EXISTED=1
 if [[ -f "${BEST_FILE}" && "${COMPARABLE_COUNT}" -gt 0 ]]; then
   # Hierarchical bootstrap comparison: current vs all-time best (non-fatal).
   BOOTSTRAP_OUT="${RUN_DIR}/bootstrap_latest.json"
@@ -637,11 +638,11 @@ parts = []
 if added:
     parts.append(f"{added} new")
 if updated:
-    parts.append(f"{updated} improved")
+    parts.append(f"{updated} new best score")
 if rebaselined:
     parts.append(f"{rebaselined} rebaselined")
 if kept:
-    parts.append(f"{kept} kept (no improvement)")
+    parts.append(f"{kept} kept (old score better)")
 if refused:
     parts.append(f"{refused} refused (CONFIG_MISMATCH)")
 # One short line for the shell's final summary.
@@ -651,11 +652,54 @@ PYEOF
 )"
 
 # --- Final summary: one line per benchmark result, then the totals ---
-RESULTS="$(python - "${OUTFILE}" <<'PYEOF'
-import json, sys
-sys.stdout.reconfigure(encoding="utf-8")  # ± (Windows default is cp1252)
-with open(sys.argv[1], encoding="utf-8-sig") as f:
-    data = [e for e in json.load(f) if isinstance(e, dict) and e.get("benchmark")]
+# One line per result: score, then the real statistical comparison with best-result.json
+# (the bootstrap verdict also shown in the dashboard), so the screen and the dashboard agree.
+RESULTS="$(C_GREEN="${C_GREEN}" C_RED="${C_RED}" C_YELLOW="${C_YELLOW}" C_DIM="${C_DIM}" C_RESET="${C_RESET}" \
+  python - "${OUTFILE}" "${BOOTSTRAP_OUT:-}" "${CONFIG_VERDICTS}" "${BEST_EXISTED}" <<'PYEOF'
+import json, math, os, sys
+sys.stdout.reconfigure(encoding="utf-8")  # ± → (Windows default is cp1252)
+curr_path, boot_path, verdicts_path, best_existed = sys.argv[1:5]
+E = os.environ
+def c(name, text): return f"{E.get(name, '')}{text}{E.get('C_RESET', '')}"
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+data = [e for e in load(curr_path) if isinstance(e, dict) and e.get("benchmark")]
+boot = {b.get("benchmark"): b for b in load(boot_path) if isinstance(b, dict)} if boot_path else {}
+flagged = {v.get("benchmark"): v.get("verdict") for v in load(verdicts_path)
+           if isinstance(v, dict) and v.get("verdict") in ("CONFIG_MISMATCH", "REBASELINED")}
+
+def stats(e):
+    """The statistical verdict against best-result.json, as one short coloured text."""
+    bench = e["benchmark"]
+    if bench in flagged:
+        return c("C_DIM", f"not compared ({flagged[bench].lower()})")
+    b = boot.get(bench)
+    if b is None:
+        return c("C_DIM", "no baseline yet (first result)" if best_existed != "1" or not boot_path
+                 else "not compared")
+    d = b.get("delta_pct")
+    delta = f"{d:+.1f}%" if isinstance(d, (int, float)) and math.isfinite(d) else "?"
+    verdict = b.get("verdict")
+    if verdict == "INSUFFICIENT_DATA":
+        return c("C_YELLOW", f"insufficient data ({delta}, n={b.get('n_prev', 0)}/{b.get('n_curr', 0)}, need ≥10 each)")
+    p = b.get("p_value")
+    pv = ("p<0.001" if p < 0.001 else f"p={p:.3f}") if isinstance(p, (int, float)) else "p=?"
+    if verdict == "NOT_SIGNIFICANT":
+        return c("C_DIM", f"no significant change ({delta}, {pv})")
+    # SIGNIFICANT: higher is better for thrpt, lower for avgt/sample/ss.
+    higher_better = e.get("mode") == "thrpt"
+    faster = (d > 0) == higher_better if isinstance(d, (int, float)) else None
+    if faster is None:
+        return f"significant ({delta}, {pv})"
+    return c("C_GREEN", f"significantly faster ({delta}, {pv})") if faster \
+        else c("C_RED", f"significantly SLOWER ({delta}, {pv})")
+
 rows = []
 for e in data:
     name = ".".join(e["benchmark"].split(".")[-2:])
@@ -669,11 +713,12 @@ for e in data:
         score = fmt(s) if err != err else f"{fmt(s)} ± {fmt(err)}"  # err != err: NaN (1 iteration)
     except Exception:
         score = str(m.get("score", "?"))
-    rows.append((name, e.get("mode", ""), f"{score} {m.get('scoreUnit', '')}"))
-width = max((len(r[0]) for r in rows), default=0)
+    rows.append((name, e.get("mode", ""), f"{score} {m.get('scoreUnit', '')}", stats(e)))
+w_name = max((len(r[0]) for r in rows), default=0)
+w_score = max((len(r[2]) for r in rows), default=0)
 print(len(rows))
-for name, mode, score in rows:
-    print(f"{name.ljust(width)}  {mode:<6} {score}")
+for name, mode, score, verdict in rows:
+    print(f"{name.ljust(w_name)}  {mode:<6} {score.ljust(w_score)}  → {verdict}")
 PYEOF
 )"
 RESULT_COUNT="$(head -n 1 <<< "${RESULTS}")"
