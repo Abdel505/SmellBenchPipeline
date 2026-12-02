@@ -24,6 +24,6 @@ out="$(SUT=${NAME} RUN_AMBER=0 bash scripts/run-benchmarks.sh SomeBenchmark 2>&1
 assert_eq 1 "$rc" "exits 1 on missing classes dir"
 assert_contains "$out" "SUT_CLASSES_DIR not found:" "names the bad setting"
 assert_contains "$out" "suts/${NAME}.env" "points to the config file"
-assert_eq "" "$(grep -F 'Compiling benchmarks' <<< "$out")" "stops before javac"
+assert_eq "" "$(grep -F 'compile benchmarks' <<< "$out")" "stops before javac"
 
 finish

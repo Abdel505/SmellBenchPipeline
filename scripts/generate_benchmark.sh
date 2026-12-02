@@ -300,17 +300,13 @@ JMH_CHECK_TIMEOUT="${JMH_CHECK_TIMEOUT:-180}"
 JMH_CHECK_CP=""    # resolved once, on the first short run
 source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"
 
-# Classpath for the short run: jmh-core, the SUT classes and the SUT's third-party
-# jars (same sources as run-benchmarks.sh). The SUT classes exist because the
-# benchmark-module compile (-am) has just built them.
+# Classpath for the short run: jmh-core, the SUT classes and the benchmark module's
+# third-party jars (sut_bench_cp, the same as run-benchmarks.sh). The SUT classes
+# exist because the benchmark-module compile (-am) has just built them.
 jmh_check_cp() {
   [[ -n "$JMH_CHECK_CP" ]] && return 0
   local extra="" jar
-  if declare -F sut_extra_cp >/dev/null; then
-    extra="$(MVNW="$MVNW" sut_extra_cp)" || return 1
-  elif [[ "${SUT_BUILD_TOOL}" == maven ]]; then
-    extra="$(maven_dep_cp "${SUT_GIT_DIR}" "${SUT_MODULE}" "${MVNW}" "${SEP}")" || return 1
-  fi
+  extra="$(sut_bench_cp "${SEP}")" || return 1
   JMH_CHECK_CP="${JMH_CORE}${SEP}$(winpath "${SUT_GIT_DIR}/${SUT_CLASSES_DIR}")"
   while IFS= read -r jar; do [[ -n "$jar" ]] && JMH_CHECK_CP+="${SEP}$(winpath "$jar")"; done <<< "$extra"
   return 0

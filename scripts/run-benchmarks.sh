@@ -32,6 +32,73 @@ BEST_FILE="${SUT_DATA_DIR}/best-result.json"
 mkdir -p "${SUT_DATA_DIR}"
 export RUN_AMBER="${RUN_AMBER:-1}"
 
+# --- Screen log ---
+# One short line per step; the noisy output (Maven, javac, JMH, dashboard) goes to
+# build/run-logs/<sut>/<step>.log (replaced every run). LOG_LEVEL=debug also shows
+# it on screen, LOG_LEVEL=quiet hides the info lines. Colours only on a terminal,
+# and never when NO_COLOR is set; every line also has a text marker (ok/FAIL/✔/✖).
+LOG_LEVEL="${LOG_LEVEL:-normal}"
+RUN_LOG_DIR="${ROOT_DIR}/build/run-logs/${SUT_NAME}"
+mkdir -p "${RUN_LOG_DIR}"
+ROOT_DIR_M="$(cygpath -m "${ROOT_DIR}" 2>/dev/null || echo "${ROOT_DIR}")"
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  C_RESET=$'\e[0m' C_BOLD=$'\e[1m' C_DIM=$'\e[2m' C_RED=$'\e[31m' C_GREEN=$'\e[32m' C_YELLOW=$'\e[33m' C_CYAN=$'\e[36m'
+else
+  C_RESET="" C_BOLD="" C_DIM="" C_RED="" C_GREEN="" C_YELLOW="" C_CYAN=""
+fi
+RUN_START=$SECONDS
+ts()       { date +%H:%M:%S; }
+dim()      { printf '%s' "${C_DIM}$*${C_RESET}"; }
+fmt_secs() { local s=$1; if (( s >= 60 )); then echo "$((s / 60))m $((s % 60))s"; else echo "${s}s"; fi; }
+rel()      { local p="$1"; p="${p#"${ROOT_DIR}/"}"; p="${p#"${ROOT_DIR_M}/"}"; echo "$p"; }
+log_head() { echo "[$(ts)] ${C_BOLD}${C_CYAN}▶ $*${C_RESET}"; }
+log_info() { [[ "${LOG_LEVEL}" == quiet ]] || echo "[$(ts)]   $*"; }
+log_ok()   { echo "[$(ts)] ${C_GREEN}✔ $*${C_RESET}"; }
+log_warn() { echo "[$(ts)] ${C_YELLOW}⚠ $*${C_RESET}" >&2; }
+log_err()  { echo "[$(ts)] ${C_RED}✖ $*${C_RESET}" >&2; }
+
+# step_begin <label> … step_ok [file] | step_fail [file]: one aligned line per step,
+#   [12:00:01] build SUT (maven) ........... ok (1m 12s)  → build/run-logs/.../build-sut.log
+step_begin() {
+  STEP_LABEL="$1"; STEP_START=$SECONDS
+  if [[ "${LOG_LEVEL}" == debug ]]; then
+    echo "[$(ts)] ${STEP_LABEL} ..."
+  else
+    local s="${STEP_LABEL} "; while (( ${#s} < 34 )); do s+="."; done
+    printf '[%s] %s ' "$(ts)" "$s"
+  fi
+}
+step_ok() {
+  local took; took="$(fmt_secs $((SECONDS - STEP_START)))"
+  if [[ "${LOG_LEVEL}" == debug ]]; then
+    log_ok "${STEP_LABEL} (${took})"
+  else
+    echo "${C_GREEN}ok${C_RESET} $(dim "(${took})${1:+  → $(rel "$1")}")"
+  fi
+}
+step_fail() {
+  local took; took="$(fmt_secs $((SECONDS - STEP_START)))"
+  [[ "${LOG_LEVEL}" == debug ]] || echo "${C_RED}FAIL${C_RESET}"
+  log_err "${STEP_LABEL} failed (${took})${1:+ → $(rel "$1")}"
+  if [[ -n "${1:-}" && -s "$1" && "${LOG_LEVEL}" != debug ]]; then
+    tail -n 20 "$1" | sed 's/^/      /' >&2
+  fi
+}
+
+# run_step <label> <log name> <command...>: runs the command with its output in
+# build/run-logs/<sut>/<log name>.log; on failure shows the last 20 lines and exits.
+run_step() {
+  local label="$1" file="${RUN_LOG_DIR}/$2.log" rc=0; shift 2
+  step_begin "${label}"
+  if [[ "${LOG_LEVEL}" == debug ]]; then
+    "$@" 2>&1 | tee "${file}" || rc=$?
+  else
+    "$@" > "${file}" 2>&1 || rc=$?
+  fi
+  if (( rc != 0 )); then step_fail "${file}"; exit "${rc}"; fi
+  step_ok "${file}"
+}
+
 # --- Pin a Gradle-8.8-compatible JDK ---
 # Gradle 8.8's embedded Kotlin DSL compiler can't parse version strings from JDKs
 # newer than it was built for -- it fails with "IllegalArgumentException: <version>"
@@ -54,13 +121,13 @@ pin_compatible_jdk() {
     if [[ -n "${candidate}" && -x "${candidate}/bin/java" ]]; then
       export JAVA_HOME="${candidate}"
       export PATH="${JAVA_HOME}/bin:${PATH}"
-      echo "[run-benchmarks] Active JDK was ${major} (unsupported by Gradle 8.8) -- switched JAVA_HOME to ${JAVA_HOME}" >&2
+      log_warn "active JDK was ${major} (unsupported by Gradle 8.8) — switched JAVA_HOME to ${JAVA_HOME}"
       return 0
     fi
   done
 
-  echo "[run-benchmarks] ERROR: active JDK is ${major}, which Gradle 8.8 cannot run on, and no compatible JDK (17 or 21) was found on this machine." >&2
-  echo "[run-benchmarks]   Install a JDK 17-21 and set JAVA_HOME to it before rerunning." >&2
+  log_err "active JDK is ${major}, which Gradle 8.8 cannot run on, and no JDK 17 or 21 was found."
+  echo "      Install a JDK 17-21 and set JAVA_HOME to it before rerunning." >&2
   exit 1
 }
 pin_compatible_jdk
@@ -79,13 +146,11 @@ if [[ "${RUN_AMBER}" == "1" ]]; then
     fi
   done
   if [[ ${#CONFLICTING_VARS[@]} -gt 0 ]]; then
-    echo "[run-benchmarks] ERROR: RUN_AMBER=1 hardcodes warmup/measurement iterations and time" >&2
-    echo "[run-benchmarks]   (-wi 500 -w 100ms -i 100 -r 100ms in app/build.gradle.kts) -- these" >&2
-    echo "[run-benchmarks]   env vars have no effect in AMBER mode and were unexpectedly set:" >&2
+    log_err "RUN_AMBER=1 fixes warmup/measurement (-wi 500 -w 100ms -i 100 -r 100ms); these vars have no effect:"
     for cv in "${CONFLICTING_VARS[@]}"; do
-      echo "[run-benchmarks]     ${cv}" >&2
+      echo "      ${cv}" >&2
     done
-    echo "[run-benchmarks]   Unset them, run with RUN_AMBER=0, or use AMBER_JMH_EXTRA to override JMH flags directly." >&2
+    echo "      Unset them, run with RUN_AMBER=0, or use AMBER_JMH_EXTRA to override JMH flags directly." >&2
     exit 1
   fi
 fi
@@ -148,24 +213,30 @@ export CONFIG_OVERRIDE="${CONFIG_OVERRIDE:-0}"
 
 mkdir -p "${ROOT_DIR}/data" "${RUN_DIR}"
 
+if [[ "${RUN_AMBER}" == "1" ]]; then
+  log_head "run-benchmarks · ${SUT_NAME} · AMBER mode"
+  log_info "config    : forks ${JMH_FORKS:-5} · AMBER decides warmup/measurement (model ${AMBER_MODEL:-oscnn})"
+else
+  log_head "run-benchmarks · ${SUT_NAME} · standard mode"
+  log_info "config    : forks ${JMH_FORKS:-5} · warmup ${JMH_WARMUP_ITER:-3}×${JMH_WARMUP_TIME:-1s} · measure ${JMH_MEASURE_ITER:-5}×${JMH_MEASURE_TIME:-1s}"
+fi
+log_info "benchmarks: ${AMBER_INCLUDE_LABEL:-${AMBER_INCLUDE:-all}}"
+log_info "logs      : $(rel "${RUN_LOG_DIR}")/"
+
 # Pre-flight: verify AMBER server is reachable when RUN_AMBER=1
 if [[ "${RUN_AMBER}" == "1" ]]; then
   AMBER_HOST="${AMBER_HOST:-localhost}"
   AMBER_PORT="${AMBER_PORT:-5001}"
-  echo "[run-benchmarks] Checking AMBER server at ${AMBER_HOST}:${AMBER_PORT}..."
+  step_begin "AMBER server ${AMBER_HOST}:${AMBER_PORT}"
   if ! curl -sf --connect-timeout 3 "http://${AMBER_HOST}:${AMBER_PORT}/" > /dev/null 2>&1; then
-    echo "[run-benchmarks] ERROR: AMBER server not reachable at ${AMBER_HOST}:${AMBER_PORT}" >&2
-    echo "[run-benchmarks] Start it with: cd AMBER/jpt_service && source venv/bin/activate && python service.py" >&2
+    step_fail
+    echo "      Start it with: cd AMBER/jpt_service && source venv/bin/activate && python service.py" >&2
     exit 1
   fi
-  echo "[run-benchmarks] AMBER server is up."
+  step_ok
 fi
 
 cd "${ROOT_DIR}"
-
-echo "[run-benchmarks] Running JMH benchmarks (mvnw + javac + org.openjdk.jmh.Main)..."
-echo "[run-benchmarks] RUN_AMBER=${RUN_AMBER} (set RUN_AMBER=1 to enable AMBER server flags)"
-echo "[run-benchmarks] AMBER_INCLUDE=${AMBER_INCLUDE_LABEL:-${AMBER_INCLUDE:-<all benchmarks>}}"
 
 # --- Pre-run Configuration Consistency guard ---
 # forks/measurementIterations are global CLI flags in app/build.gradle.kts's jmhRun task --
@@ -202,11 +273,11 @@ if [[ -n "${BLOCKED_INFO}" ]]; then
   while IFS=$'\t' read -r name bf cf bmi cmi; do
     [[ -z "${name}" ]] && continue
     BLOCKED_NAMES+=("${name}")
-    echo "[run-benchmarks] WARN: skipping ${name} due to config mismatch (forks ${bf}->${cf}, measurementIterations ${bmi}->${cmi}). Set CONFIG_OVERRIDE=1 to rebaseline." >&2
+    log_warn "skip ${name##*.}: config mismatch (forks ${bf}→${cf}, measurementIterations ${bmi}→${cmi}) — CONFIG_OVERRIDE=1 rebaselines"
   done <<< "${BLOCKED_INFO}"
 
   if [[ -z "${ORIGINAL_INCLUDE}" ]]; then
-    echo "[run-benchmarks] ERROR: config mismatch on an unfiltered run -- no explicit benchmark list to narrow. Set CONFIG_OVERRIDE=1 to rebaseline, or pass an explicit AMBER_INCLUDE filter." >&2
+    log_err "config mismatch on an unfiltered run — nothing to narrow. Set CONFIG_OVERRIDE=1 or pass an explicit filter."
     exit 1
   fi
 
@@ -214,13 +285,13 @@ if [[ -n "${BLOCKED_INFO}" ]]; then
   NARROWED="$(python "${ROOT_DIR}/tools/bootstrap/config_guard.py" --narrow "${ORIGINAL_INCLUDE}" "${BLOCKED_JOINED}")"
 
   if [[ -z "${NARROWED}" ]]; then
-    echo "[run-benchmarks] ERROR: every benchmark in scope has a config mismatch -- nothing left to run." >&2
+    log_err "every benchmark in scope has a config mismatch — nothing left to run."
     exit 1
   fi
 
   export AMBER_INCLUDE="${NARROWED}"
   AMBER_INCLUDE_LABEL="${NARROWED} (skipped ${#BLOCKED_NAMES[@]} mismatched)"
-  echo "[run-benchmarks] Proceeding, AMBER_INCLUDE=${AMBER_INCLUDE_LABEL}"
+  log_info "benchmarks: ${AMBER_INCLUDE_LABEL}"
 fi
 
 # --- Build + run JMH directly (replaces the deleted app/ Gradle jmhRun task) ---
@@ -236,7 +307,7 @@ case "$(uname -s)" in
 esac
 
 # Fail fast with the setting to fix, instead of a confusing javac/JMH error later.
-cfg_fail() { echo "[run-benchmarks] ERROR: $1 not found: $2 (check suts/${SUT_NAME}.env)" >&2; exit 1; }
+cfg_fail() { log_err "$1 not found: $2 (check suts/${SUT_NAME}.env)"; exit 1; }
 [[ -d "${SUT_DIR}" ]] || cfg_fail SUT_GIT_DIR "${SUT_DIR}"
 [[ -d "${SUT_DIR}/${SUT_BENCH_MODULE}" ]] || cfg_fail SUT_BENCH_MODULE "${SUT_DIR}/${SUT_BENCH_MODULE}"
 
@@ -245,45 +316,51 @@ source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 bench_store_pull
 
 # 1) Build the checked-out SUT with its own build tool and SUT_BUILD_CMD (word-split on purpose).
-echo "[run-benchmarks] Building SUT ${SUT_NAME} (${SUT_BUILD_TOOL})..."
+build_sut() {
+  case "${SUT_BUILD_TOOL}" in
+    maven)
+      # Stale maven-status caches break on the non-ASCII path, so drop them.
+      rm -rf "${SUT_DIR}"/target/maven-status "${SUT_DIR}"/*/target/maven-status
+      (cd "${SUT_DIR}" && MAVEN_OPTS="${MAVEN_OPTS:-} -Dfile.encoding=UTF-8" "${MVNW}" ${SUT_BUILD_CMD}) ;;
+    gradle) (cd "${SUT_DIR}" && "${GRADLEW}" ${SUT_BUILD_CMD}) ;;
+  esac
+}
 case "${SUT_BUILD_TOOL}" in
-  maven)
-    # Stale maven-status caches break on the non-ASCII path, so drop them.
-    rm -rf "${SUT_DIR}"/target/maven-status "${SUT_DIR}"/*/target/maven-status
-    (cd "${SUT_DIR}" && MAVEN_OPTS="${MAVEN_OPTS:-} -Dfile.encoding=UTF-8" "${MVNW}" ${SUT_BUILD_CMD}) ;;
-  gradle) (cd "${SUT_DIR}" && "${GRADLEW}" ${SUT_BUILD_CMD}) ;;
-  none)   echo "[run-benchmarks] SUT_BUILD_TOOL=none: using existing classes" ;;
-  *)      echo "[run-benchmarks] ERROR: unknown SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' (maven|gradle|none)" >&2; exit 1 ;;
+  maven|gradle) run_step "build SUT (${SUT_BUILD_TOOL})" build-sut build_sut ;;
+  none)         log_info "build SUT : skipped (SUT_BUILD_TOOL=none, using existing classes)" ;;
+  *)            log_err "unknown SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' (maven|gradle|none)"; exit 1 ;;
 esac
 [[ -d "${SUT_DIR}/${SUT_CLASSES_DIR}" ]] || cfg_fail SUT_CLASSES_DIR "${SUT_DIR}/${SUT_CLASSES_DIR}"
 
 AMBER_CORE="$(winpath "${ROOT_DIR}/libs/jmh-core-1.37-all.jar")"
 AMBER_PROC="$(winpath "${ROOT_DIR}/libs/jmh-generator-annprocess-1.37-amber.jar")"
 CP="${AMBER_CORE}${SEP}$(winpath "${SUT_DIR}/${SUT_CLASSES_DIR}")"
-# Third-party jars the benchmarks need, one path per line:
-#   - sut_extra_cp() from suts/<name>.env when defined (e.g. byte-buddy's cglib/javassist), else
-#   - Maven SUTs: the module's own dependency classpath (dependency:build-classpath).
+# Third-party jars the benchmarks need, one path per line: the benchmark module's own
+# dependencies, plus sut_extra_cp() from suts/<name>.env when defined (lib/sut_classpath.sh).
 source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"
 EXTRA_JARS=""
-if declare -F sut_extra_cp >/dev/null; then
-  EXTRA_JARS="$(sut_extra_cp)"
-elif [[ "${SUT_BUILD_TOOL}" == maven ]]; then
-  echo "[run-benchmarks] Resolving ${SUT_NAME} dependency classpath (mvn dependency:build-classpath)..."
-  EXTRA_JARS="$(maven_dep_cp "${SUT_DIR}" "${SUT_MODULE}" "${MVNW}" "${SEP}")" \
-    || { echo "[run-benchmarks] ERROR: could not resolve the SUT classpath; define sut_extra_cp() in suts/${SUT_NAME}.env" >&2; exit 1; }
+if [[ "${SUT_BUILD_TOOL}" == none ]] && ! declare -F sut_extra_cp >/dev/null; then
+  log_info "classpath : SUT_BUILD_TOOL=none and no sut_extra_cp() — only SUT classes"
 else
-  echo "[run-benchmarks] note: no sut_extra_cp() for ${SUT_BUILD_TOOL} SUT — only SUT classes on the classpath"
+  step_begin "resolve classpath (${SUT_BENCH_MODULE:-${SUT_MODULE:-root}})"
+  CP_LOG="${RUN_LOG_DIR}/classpath.log"
+  EXTRA_JARS="$(sut_bench_cp "${SEP}" 2> "${CP_LOG}")" \
+    || { step_fail "${CP_LOG}"; echo "      Check the module's build file, or add sut_extra_cp() in suts/${SUT_NAME}.env" >&2; exit 1; }
+  echo "${EXTRA_JARS}" >> "${CP_LOG}"
+  step_ok "${CP_LOG}"
 fi
 while IFS= read -r jar; do [[ -n "$jar" ]] && CP+="${SEP}$(winpath "$jar")"; done <<< "${EXTRA_JARS}"
 
 # 2) Compile benchmarks with the AMBER annotation processor (stock one -> "unexpected tag = I").
 #    Fresh output dir each run so no stale BenchmarkList entries survive.
-echo "[run-benchmarks] Compiling benchmarks..."
 rm -rf "${JMH_OUT}" && mkdir -p "${JMH_OUT}"
 find "${BENCH_SRC}" -name '*.java' | while read -r f; do echo "\"$(winpath "$f")\""; done > "${JMH_OUT}/sources.txt"
-javac -nowarn --release 17 -encoding UTF-8 \
-  -cp "${CP}" -processorpath "${AMBER_PROC}${SEP}${AMBER_CORE}" \
-  -d "$(winpath "${JMH_OUT}")" "@$(winpath "${JMH_OUT}/sources.txt")"
+compile_benchmarks() {
+  javac -nowarn --release 17 -encoding UTF-8 \
+    -cp "${CP}" -processorpath "${AMBER_PROC}${SEP}${AMBER_CORE}" \
+    -d "$(winpath "${JMH_OUT}")" "@$(winpath "${JMH_OUT}/sources.txt")"
+}
+run_step "compile benchmarks ($(wc -l < "${JMH_OUT}/sources.txt" | tr -d ' ') files)" javac compile_benchmarks
 
 # 3) Run JMH. Same flags/defaults as the old jmhRun task; AMBER flags only when RUN_AMBER=1.
 JMH_ARGS=(-rf json -rff "$(winpath "${OUTFILE}")" -f "${JMH_FORKS:-5}" -t 1
@@ -298,23 +375,60 @@ fi
 # shellcheck disable=SC2206  # intentional word-split of extra flags
 [[ -n "${AMBER_JMH_EXTRA}" ]] && JMH_ARGS+=(${AMBER_JMH_EXTRA})
 
-rm -f "${OUTFILE}"  # so the existence check below can't pass on a stale result
-java -cp "$(winpath "${JMH_OUT}")${SEP}${CP}" org.openjdk.jmh.Main \
-  ${AMBER_INCLUDE:+"${AMBER_INCLUDE}"} "${JMH_ARGS[@]}"
+# jmh_progress: reads JMH's output and prints one line per benchmark, its score,
+# and failures. The full output is kept in jmh.log (LOG_LEVEL=debug shows it all).
+jmh_progress() {
+  local line name="" params="" progress="" shown=0 want_result=0
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    if [[ "${LOG_LEVEL}" == debug ]]; then echo "${line}"; continue; fi
+    case "${line}" in
+      "# Benchmark: "*)
+        name="${line#\# Benchmark: }"; name="${name%.*}"; name="${name##*.}.${line##*.}"
+        params=""; shown=0 ;;
+      "# Parameters: "*) params=" ${line#\# Parameters: }" ;;
+      "# Run progress: "*)
+        progress="${line#\# Run progress: }"; progress="${progress/ complete,/ ·}" ;;
+      *"<failure>"*)
+        echo "[$(ts)]     ${C_RED}✖ failure${C_RESET} $(dim "(details in jmh.log)")" ;;
+      "# Fork: "*|"# Warmup Iteration"*)
+        if (( ! shown )) && [[ -n "${name}" ]]; then
+          echo "[$(ts)]   ${C_CYAN}▶${C_RESET} ${name}${params} $(dim "(${progress})")"
+          shown=1
+        fi ;;
+      "Result \""*) want_result=1 ;;
+      *)
+        if (( want_result )) && [[ -n "${line// /}" ]]; then
+          local score="${line#"${line%%[! ]*}"}"; score="${score%% \[*}"; score="${score/±(99.9%)/±}"
+          echo "[$(ts)]     ${C_GREEN}✔${C_RESET} ${score}"
+          want_result=0
+        fi ;;
+    esac
+  done
+}
 
-if [[ ! -f "${OUTFILE}" ]]; then
-  echo "[run-benchmarks] ERROR: expected ${OUTFILE} was not produced." >&2
+rm -f "${OUTFILE}"  # so the existence check below can't pass on a stale result
+JMH_LOG="${RUN_LOG_DIR}/jmh.log"
+log_head "JMH run $(dim "(full output → $(rel "${JMH_LOG}"))")"
+STEP_LABEL="JMH run"; STEP_START=$SECONDS
+set +e
+java -cp "$(winpath "${JMH_OUT}")${SEP}${CP}" org.openjdk.jmh.Main \
+  ${AMBER_INCLUDE:+"${AMBER_INCLUDE}"} "${JMH_ARGS[@]}" 2>&1 | tee "${JMH_LOG}" | jmh_progress
+JMH_RC=${PIPESTATUS[0]}
+set -e
+
+if (( JMH_RC != 0 )) || [[ ! -f "${OUTFILE}" ]]; then
+  log_err "JMH run failed (exit ${JMH_RC}, $(fmt_secs $((SECONDS - STEP_START)))) — no $(rel "${OUTFILE}") → $(rel "${JMH_LOG}")"
+  [[ "${LOG_LEVEL}" == debug ]] || tail -n 20 "${JMH_LOG}" | sed 's/^/      /' >&2
   exit 1
 fi
-
-echo "[run-benchmarks] JMH run complete. Results -> ${OUTFILE}"
+log_ok "JMH run done ($(fmt_secs $((SECONDS - STEP_START)))) → $(rel "${OUTFILE}")"
 
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 SHA="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
 # SUT version that was measured (Task 5); scores are only comparable per SUT commit.
 SUT_SHA="$(git -C "${SUT_GIT_DIR:-${SUT_DIR}}" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
 
-echo "[run-benchmarks] Stamping sut_commit_id=${SUT_SHA} on jmh-result.json..."
 python - "${OUTFILE}" "${SUT_SHA}" <<'PYEOF'
 import json, sys
 
@@ -332,7 +446,7 @@ data = [
 with open(curr_path, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2)
 PYEOF
-echo "[run-benchmarks] Stamped sut_commit_id=${SUT_SHA} on jmh-result.json"
+log_info "stamped sut_commit_id=${SUT_SHA} on $(rel "${OUTFILE}")"
 
 # Snapshot archiving disabled — bootstrap and dashboard read directly from jmh-result.json
 # To re-enable, uncomment the three lines below:
@@ -383,8 +497,9 @@ python "${ROOT_DIR}/tools/bootstrap/config_guard.py" "${BEST_FILE}" "${ARCH}" "$
 # Slots flagged CONFIG_MISMATCH/REBASELINED are excluded from the comparable copy so the
 # bootstrap comparison never runs on mismatched configs (misleading either way).
 COMPARABLE="${RUN_DIR}/jmh-result-comparable.json"
-python - "${ARCH}" "${CONFIG_VERDICTS}" "${COMPARABLE}" <<'PYEOF'
+VERDICT_MSGS="$(python - "${ARCH}" "${CONFIG_VERDICTS}" "${COMPARABLE}" <<'PYEOF'
 import json, sys
+sys.stdout.reconfigure(encoding="utf-8")  # → and — in the messages (Windows default is cp1252)
 
 curr_path, verdicts_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -410,18 +525,18 @@ comparable = [
 with open(out_path, "w", encoding="utf-8") as f:
     json.dump(comparable, f, indent=2)
 
+# One message per flagged slot on stdout; the shell prints them as warnings.
 for v in verdicts:
+    short = ".".join(v["benchmark"].split(".")[-2:])
+    change = (f"forks {v['best_forks']}→{v['curr_forks']}, "
+              f"measurementIterations {v['best_measurementIterations']}→{v['curr_measurementIterations']}")
     if v["verdict"] == "CONFIG_MISMATCH":
-        print(f"[run-benchmarks] CONFIG_MISMATCH: {v['benchmark']} "
-              f"(forks {v['best_forks']}->{v['curr_forks']}, "
-              f"measurementIterations {v['best_measurementIterations']}->{v['curr_measurementIterations']}) "
-              "-- comparison refused, best-result left untouched", file=sys.stderr)
+        print(f"CONFIG_MISMATCH {short} ({change}) — not compared, best-result untouched")
     elif v["verdict"] == "REBASELINED":
-        print(f"[run-benchmarks] REBASELINED: {v['benchmark']} "
-              f"(forks {v['best_forks']}->{v['curr_forks']}, "
-              f"measurementIterations {v['best_measurementIterations']}->{v['curr_measurementIterations']}) "
-              "-- comparison skipped, best-result adopts the new config", file=sys.stderr)
+        print(f"REBASELINED {short} ({change}) — not compared, best-result takes the new config")
 PYEOF
+)"
+while IFS= read -r msg; do if [[ -n "${msg}" ]]; then log_warn "${msg}"; fi; done <<< "${VERDICT_MSGS}"
 
 # Hierarchical bootstrap comparison: current vs all-time best
 # Snapshots are kept as historical archives but are no longer the comparison reference.
@@ -431,75 +546,60 @@ with open(sys.argv[1], encoding='utf-8-sig') as f:
     print(len(json.load(f)))
 " "${COMPARABLE}")"
 
+# make_dashboard <added|modified> [bootstrap json]: writes NEW_DASHBOARD (output in
+# dashboard.log). Failure is non-fatal: the previous dashboard is kept.
+make_dashboard() {
+  local kind="$1" bootstrap="${2:-}" file="${RUN_LOG_DIR}/dashboard.log"
+  step_begin "dashboard"
+  if bash "${ROOT_DIR}/tools/dashboard/generate_dashboard.sh" \
+       --kind "${kind}" \
+       --bench-dir "${RUN_DIR}" \
+       --json "${ARCH}" \
+       --out "${NEW_DASHBOARD}" \
+       --sha "${SHA}" \
+       --ts "${TIMESTAMP}" \
+       --prod "${DASHBOARD_PROD}" \
+       --test "${DASHBOARD_TEST}" \
+       --verdicts-json "${CONFIG_VERDICTS}" \
+       ${bootstrap:+--bootstrap-json "${bootstrap}"} > "${file}" 2>&1; then
+    DASHBOARD_OK=1
+    step_ok "${NEW_DASHBOARD}"
+  else
+    step_fail "${file}"
+    log_warn "previous dashboard kept (non-fatal)"
+  fi
+}
+
+BOOTSTRAP_OUT=""
 if [[ -f "${BEST_FILE}" && "${COMPARABLE_COUNT}" -gt 0 ]]; then
-  echo "[run-benchmarks] Running bootstrap comparison: current vs best-result.json"
+  # Hierarchical bootstrap comparison: current vs all-time best (non-fatal).
   BOOTSTRAP_OUT="${RUN_DIR}/bootstrap_latest.json"
-  python "${ROOT_DIR}/tools/bootstrap/hierarchical_bootstrap_compare.py" \
-    "${BEST_FILE}" "${COMPARABLE}" > "${BOOTSTRAP_OUT}" \
-    || { echo "[run-benchmarks] WARN: bootstrap comparison failed (non-fatal)"; BOOTSTRAP_OUT=""; }
-
-  # HTML dashboard with comparison
-  if bash "${ROOT_DIR}/tools/dashboard/generate_dashboard.sh" \
-    --kind "modified" \
-    --bench-dir "${RUN_DIR}" \
-    --json "${ARCH}" \
-    --out "${NEW_DASHBOARD}" \
-    --sha "${SHA}" \
-    --ts "${TIMESTAMP}" \
-    --prod "${DASHBOARD_PROD}" \
-    --test "${DASHBOARD_TEST}" \
-    --verdicts-json "${CONFIG_VERDICTS}" \
-    ${BOOTSTRAP_OUT:+--bootstrap-json "${BOOTSTRAP_OUT}"}; then
-    DASHBOARD_OK=1
+  BOOTSTRAP_LOG="${RUN_LOG_DIR}/bootstrap.log"
+  step_begin "compare vs best-result"
+  if python "${ROOT_DIR}/tools/bootstrap/hierarchical_bootstrap_compare.py" \
+       "${BEST_FILE}" "${COMPARABLE}" > "${BOOTSTRAP_OUT}" 2> "${BOOTSTRAP_LOG}"; then
+    step_ok "${BOOTSTRAP_OUT}"
   else
-    echo "[run-benchmarks] WARN: dashboard generation failed (non-fatal) — previous dashboard kept"
+    step_fail "${BOOTSTRAP_LOG}"
+    log_warn "dashboard will have no comparison (non-fatal)"
+    BOOTSTRAP_OUT=""
   fi
+  make_dashboard modified "${BOOTSTRAP_OUT}"
 elif [[ -f "${BEST_FILE}" ]]; then
-  echo "[run-benchmarks] Skipping bootstrap comparison — every benchmark this run was CONFIG_MISMATCH, nothing comparable"
-  BOOTSTRAP_OUT=""
-
-  # Dashboard without comparison (best-result exists, but nothing comparable this run)
-  if bash "${ROOT_DIR}/tools/dashboard/generate_dashboard.sh" \
-    --kind "modified" \
-    --bench-dir "${RUN_DIR}" \
-    --json "${ARCH}" \
-    --out "${NEW_DASHBOARD}" \
-    --sha "${SHA}" \
-    --ts "${TIMESTAMP}" \
-    --prod "${DASHBOARD_PROD}" \
-    --test "${DASHBOARD_TEST}" \
-    --verdicts-json "${CONFIG_VERDICTS}"; then
-    DASHBOARD_OK=1
-  else
-    echo "[run-benchmarks] WARN: dashboard generation failed (non-fatal) — previous dashboard kept"
-  fi
+  log_info "compare   : skipped — every benchmark was CONFIG_MISMATCH, nothing comparable"
+  make_dashboard modified
 else
-  echo "[run-benchmarks] No best result yet — skipping bootstrap (first run)."
-
-  # Initial dashboard (no comparison)
-  if bash "${ROOT_DIR}/tools/dashboard/generate_dashboard.sh" \
-    --kind "added" \
-    --bench-dir "${RUN_DIR}" \
-    --json "${ARCH}" \
-    --out "${NEW_DASHBOARD}" \
-    --sha "${SHA}" \
-    --ts "${TIMESTAMP}" \
-    --prod "${DASHBOARD_PROD}" \
-    --test "${DASHBOARD_TEST}" \
-    --verdicts-json "${CONFIG_VERDICTS}"; then
-    DASHBOARD_OK=1
-  else
-    echo "[run-benchmarks] WARN: dashboard generation failed (non-fatal) — previous dashboard kept"
-  fi
+  log_info "compare   : skipped — no best result yet (first run)"
+  make_dashboard added
 fi
 
 # Remove previous dashboards only after the new one was successfully generated.
 # If generation failed, old dashboards are preserved as fallback.
 if [[ "${DASHBOARD_OK}" -eq 1 && ${#OLD_DASHBOARDS[@]} -gt 0 ]]; then
-  echo "[run-benchmarks] Cleaning up old dashboards..."
   for old in "${OLD_DASHBOARDS[@]}"; do
-    [[ -f "$old" ]] && rm -f "$old" && echo "[run-benchmarks]   Removed: $(basename "$old")"
+    [[ -f "$old" ]] && rm -f "$old"
   done
+  log_info "removed ${#OLD_DASHBOARDS[@]} old dashboard(s)"
 fi
 
 # --- Update best-result.json (per-benchmark) ---
@@ -511,7 +611,7 @@ fi
 # Existing, CONFIG_MISMATCH → refused: baseline left untouched (see task 5 guard above)
 # Existing, REBASELINED    → unconditional replace: score comparison would itself be unsound
 # Deleted       → already removed from best by handle_deleted before this run
-python - "${OUTFILE}" "${BEST_FILE}" "${SHA}" "${CONFIG_VERDICTS}" <<'PYEOF'
+BEST_MSG="$(python - "${OUTFILE}" "${BEST_FILE}" "${SHA}" "${CONFIG_VERDICTS}" <<'PYEOF'
 import json, sys
 
 def score(entry):
@@ -603,12 +703,42 @@ if kept:
     parts.append(f"{kept} kept (no improvement)")
 if refused:
     parts.append(f"{refused} refused (CONFIG_MISMATCH)")
-detail = f" ({', '.join(parts)})" if parts else ""
-
-if added or updated or rebaselined:
-    print(f"[run-benchmarks] best-result.json updated -> {best_path}{detail}")
-else:
-    print(f"[run-benchmarks] best-result.json unchanged -> {best_path}{detail}")
+# One short line for the shell's final summary.
+state = "updated" if (added or updated or rebaselined) else "unchanged"
+print(f"{state}" + (f" ({', '.join(parts)})" if parts else ""))
 PYEOF
+)"
 
-echo "[run-benchmarks] Done."
+# --- Final summary: one line per benchmark result, then the totals ---
+RESULTS="$(python - "${OUTFILE}" <<'PYEOF'
+import json, sys
+sys.stdout.reconfigure(encoding="utf-8")  # ± (Windows default is cp1252)
+with open(sys.argv[1], encoding="utf-8-sig") as f:
+    data = [e for e in json.load(f) if isinstance(e, dict) and e.get("benchmark")]
+rows = []
+for e in data:
+    name = ".".join(e["benchmark"].split(".")[-2:])
+    params = e.get("params") or {}
+    if params:
+        name += " (" + ", ".join(f"{k}={v}" for k, v in params.items()) + ")"
+    m = e.get("primaryMetric") or {}
+    try:
+        s, err = float(m["score"]), float(m["scoreError"])
+        fmt = (lambda x: f"{x:,.0f}") if abs(s) >= 1000 else (lambda x: f"{x:.3f}")
+        score = fmt(s) if err != err else f"{fmt(s)} ± {fmt(err)}"  # err != err: NaN (1 iteration)
+    except Exception:
+        score = str(m.get("score", "?"))
+    rows.append((name, e.get("mode", ""), f"{score} {m.get('scoreUnit', '')}"))
+width = max((len(r[0]) for r in rows), default=0)
+print(len(rows))
+for name, mode, score in rows:
+    print(f"{name.ljust(width)}  {mode:<6} {score}")
+PYEOF
+)"
+RESULT_COUNT="$(head -n 1 <<< "${RESULTS}")"
+
+echo
+log_ok "Done in $(fmt_secs $((SECONDS - RUN_START))) — ${RESULT_COUNT} result(s) · best-result ${BEST_MSG}"
+tail -n +2 <<< "${RESULTS}" | while IFS= read -r row; do if [[ -n "${row}" ]]; then echo "           ${row}"; fi; done
+if [[ "${DASHBOARD_OK}" -eq 1 ]]; then echo "           $(dim "dashboard: $(rel "${NEW_DASHBOARD}")")"; fi
+echo "           $(dim "logs     : $(rel "${RUN_LOG_DIR}")/")"
