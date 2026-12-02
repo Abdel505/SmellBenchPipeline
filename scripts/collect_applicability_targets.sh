@@ -22,6 +22,7 @@ maybe_show_help "${1:-}"
 # SUT_SRC_ROOT (read by the Python part below) comes from suts/<name>.env.
 source "$(dirname "$0")/lib/sut_config.sh"
 load_sut || exit 1
+source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 
 # collect_applicability_targets.sh
 # Reads added/modified_methods.txt, loads full Java source per method,
@@ -48,7 +49,22 @@ DELETED_FILE="${3:-${SUT_OUTPUT_DIR}/deleted_methods.txt}"
 OUTPUT_FILE="${SUT_OUTPUT_DIR}/applicability-targets.json"
 METHOD_SCOPE="${METHOD_SCOPE:-both}"
 
-log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [collect_applicability_targets] $*"; }
+COLLECT_LOG="${SUT_OUTPUT_DIR}/collect.log"
+mkdir -p "${SUT_OUTPUT_DIR}"
+
+# show_python_output — the extractor's per-method lines go to collect.log; only its
+# warnings reach the screen (paths shortened).
+show_python_output() {
+    local line msg
+    while IFS= read -r line; do
+        line="${line%$'\r'}"
+        printf '%s\n' "$line" >> "$COLLECT_LOG"
+        if [[ "${LOG_LEVEL}" == debug ]]; then echo "$line"; fi
+        case "$line" in
+            *"[WARN]"*) msg="${line#*\[WARN\] }"; msg="${msg//${SUT_GIT_DIR}\//}"; log_warn "$msg" ;;
+        esac
+    done
+}
 
 # --- Resolve METHOD_SCOPE (case-insensitive, whitespace-trimmed) ---
 METHOD_SCOPE="$(echo "$METHOD_SCOPE" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
@@ -57,11 +73,12 @@ case "$METHOD_SCOPE" in
     modified) input_files=("$MODIFIED_FILE") ;;
     both)     input_files=("$ADDED_FILE" "$MODIFIED_FILE") ;;
     *)
-        log "ERROR: invalid METHOD_SCOPE '${METHOD_SCOPE}' — expected added, modified or both."
+        log_err "invalid METHOD_SCOPE '${METHOD_SCOPE}' — expected added, modified or both."
         exit 1
         ;;
 esac
-log "Method scope: ${METHOD_SCOPE}"
+log_head "collect · ${SUT_NAME}"
+log_info "scope  : ${METHOD_SCOPE}"
 
 # Prevent Git-Bash/MSYS from rewriting leading "/" in env var values (e.g. the
 # "/byte-buddy-dep/..." entries below) into a Windows path like "C:/Program Files/Git/..."
@@ -75,7 +92,7 @@ entries=()
 
 for input_file in "${input_files[@]}"; do
     if [[ ! -f "$input_file" ]]; then
-        log "Skipping missing file: $input_file"
+        log_warn "missing input, skipped: $(rel "$input_file")"
         continue
     fi
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -89,16 +106,18 @@ for input_file in "${input_files[@]}"; do
 done
 
 if [[ ${#entries[@]} -eq 0 ]]; then
-    log "No changed methods found — writing empty applicability-targets.json."
+    log_ok "no changed methods — wrote an empty $(rel "$OUTPUT_FILE")"
     echo '{}' > "$OUTPUT_FILE"
     exit 0
 fi
 
-log "Found ${#entries[@]} unique changed method(s). Building target JSON..."
+log_info "methods: ${#entries[@]} changed"
+: > "$COLLECT_LOG"
+
 
 # --- Build applicability-targets.json via Python for safe JSON encoding ---
 # Pass entries as newline-separated env var to avoid shell escaping issues
-ENTRIES="$(printf '%s\n' "${entries[@]}")" python - <<'PYEOF'
+ENTRIES="$(printf '%s\n' "${entries[@]}")" python - <<'PYEOF' 2>&1 | show_python_output
 import json, os, re
 
 def _simple_type_name(type_text):
@@ -424,4 +443,6 @@ with open(output_path, "w", encoding="utf-8") as f:
 print(f"Wrote {len(result)} target(s) to {output_path}", flush=True)
 PYEOF
 
-log "Done. Output: $OUTPUT_FILE"
+N_TARGETS="$(grep -o '^Wrote [0-9]*' "$COLLECT_LOG" | tail -1 | tr -dc '0-9')"
+log_ok "Done in $(fmt_secs $((SECONDS - LOG_START))) — ${N_TARGETS:-?} target file(s) for ${#entries[@]} method(s) → $(rel "$OUTPUT_FILE")"
+echo "           $(dim "details: $(rel "$COLLECT_LOG")")"

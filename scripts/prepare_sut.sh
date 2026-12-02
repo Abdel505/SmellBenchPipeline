@@ -26,17 +26,18 @@ UNDO=0
 case "${1:-}" in
   "")     ;;
   --undo) UNDO=1 ;;
-  *)      echo "[prepare_sut] unknown argument '$1' (see -h)" >&2; exit 2 ;;
+  *)      echo "prepare: unknown argument '$1' (see -h)" >&2; exit 2 ;;
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/sut_config.sh"
 load_sut || exit 1
 
-[[ -d "${SUT_GIT_DIR}/.git" ]] || { echo "[prepare_sut] ${SUT_GIT_DIR} is not cloned" >&2; exit 1; }
+[[ -d "${SUT_GIT_DIR}/.git" ]] || { log_err "$(rel "${SUT_GIT_DIR}") is not cloned"; exit 1; }
 PY="$(command -v python || command -v python3 || true)"
-[[ -n "$PY" ]] || { echo "[prepare_sut] ERROR: python not found" >&2; exit 1; }
+[[ -n "$PY" ]] || { log_err "python not found"; exit 1; }
 
 WRAPPER_TEMPLATE="${ROOT_DIR}/tools/maven-wrapper"
 # Wrapper files prepare added (relative to the SUT root) are listed in ADDED_LIST, so --undo
@@ -52,14 +53,14 @@ undo_wrapper() {
   rm -f "$ADDED_LIST"
   rmdir "${SUT_GIT_DIR}/.mvn/wrapper" 2>/dev/null || true
   rmdir "${SUT_GIT_DIR}/.mvn" 2>/dev/null || true
-  echo "[prepare_sut]   removed Maven wrapper added by prepare"
+  log_info "wrapper: removed the Maven wrapper added by prepare"
 }
 
 ensure_wrapper() {
   case "${SUT_BUILD_TOOL}" in
     maven)
       if [[ -f "${SUT_GIT_DIR}/mvnw" || -f "${SUT_GIT_DIR}/mvnw.cmd" ]]; then
-        echo "[prepare_sut]   wrapper: SUT ships mvnw"
+        log_info "wrapper: SUT ships mvnw"
         return 0
       fi
       mkdir -p "${SUT_GIT_DIR}/.mvn/wrapper"
@@ -73,31 +74,37 @@ ensure_wrapper() {
       # mvnw downloads the jar on first use; list it so --undo removes it too.
       [[ -f "${SUT_GIT_DIR}/.mvn/wrapper/maven-wrapper.jar" ]] || added+=(.mvn/wrapper/maven-wrapper.jar)
       printf '%s\n' "${added[@]}" > "$ADDED_LIST"
-      echo "[prepare_sut]   wrapper: added Maven wrapper from tools/maven-wrapper/"
+      log_info "wrapper: added the Maven wrapper from tools/maven-wrapper/"
       ;;
     gradle)
       if [[ ! -f "${SUT_GIT_DIR}/gradlew" && ! -f "${SUT_GIT_DIR}/gradlew.bat" ]]; then
-        echo "[prepare_sut] ERROR: Gradle SUT without gradlew — add a Gradle wrapper to ${SUT_GIT_DIR}" >&2
+        log_err "Gradle SUT without gradlew — add a Gradle wrapper to $(rel "${SUT_GIT_DIR}")"
         return 1
       fi
-      echo "[prepare_sut]   wrapper: SUT ships gradlew"
+      log_info "wrapper: SUT ships gradlew"
       ;;
   esac
 }
 
+# prepare_py <args> — runs lib/prepare_sut.py, its "[prepare_sut] ..." lines as info lines.
+prepare_py() {
+  "$PY" "${SCRIPT_DIR}/lib/prepare_sut.py" "$@" | while IFS= read -r l; do log_info "${l#\[prepare_sut\] }"; done
+}
+
 if (( UNDO )); then
-  echo "[prepare_sut] Undoing pipeline edits in ${SUT_NAME}..."
-  "$PY" "${SCRIPT_DIR}/lib/prepare_sut.py" undo "${SUT_GIT_DIR}" "${SUT_BENCH_MODULE}"
+  log_head "prepare --undo · ${SUT_NAME}"
+  prepare_py undo "${SUT_GIT_DIR}" "${SUT_BENCH_MODULE}"
   undo_wrapper
+  log_ok "pipeline edits removed from ${SUT_NAME}"
   exit 0
 fi
 
 case "${SUT_BUILD_TOOL}" in
   maven|gradle) ;;
-  *) echo "[prepare_sut] SUT_BUILD_TOOL='${SUT_BUILD_TOOL}': nothing to prepare (set maven|gradle in suts/${SUT_NAME}.env)"; exit 0 ;;
+  *) log_ok "SUT_BUILD_TOOL='${SUT_BUILD_TOOL}': nothing to prepare (set maven|gradle in suts/${SUT_NAME}.env)"; exit 0 ;;
 esac
 
-echo "[prepare_sut] Preparing ${SUT_NAME} (${SUT_BUILD_TOOL}, benchmark module '${SUT_BENCH_MODULE:-<root>}')..."
+log_head "prepare · ${SUT_NAME} · ${SUT_BUILD_TOOL} · benchmark module '${SUT_BENCH_MODULE:-<root>}'"
 ensure_wrapper
-"$PY" "${SCRIPT_DIR}/lib/prepare_sut.py" apply "${SUT_GIT_DIR}" "${SUT_BENCH_MODULE}" "${SUT_BUILD_TOOL}"
-echo "[prepare_sut] Done."
+prepare_py apply "${SUT_GIT_DIR}" "${SUT_BENCH_MODULE}" "${SUT_BUILD_TOOL}"
+log_ok "Done in $(fmt_secs $((SECONDS - LOG_START)))"

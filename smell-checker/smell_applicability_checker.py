@@ -8,10 +8,12 @@
 #:   smells                               # all methods x all templates (run after: collect)
 #:   LIST_METHODS=1 smells                # list the methods, no LLM call
 #:   LIST_TEMPLATES=1 smells              # list the smell family IDs, no LLM call
+#:   METHOD='latest()' smells             # only this method (exact signature from LIST_METHODS);
+#:                                        #   the other methods' results are kept
 #:   MAX_METHODS=3 smells                 # only the first 3 methods
 #:   MAX_TEMPLATES=2 smells               # only the first 2 templates
 #:   TEMPLATES=<ID1>,<ID2> smells         # only these families (IDs from LIST_TEMPLATES)
-#:   DEBUG_LLM=1 smells                   # print raw LLM replies
+#:   LOG_LEVEL=debug smells               # also print raw LLM replies (always in smells.log)
 import json
 import os
 import re
@@ -50,7 +52,72 @@ MODIFIED_METHODS_PATH = os.path.join(OUTPUT_DIR, "modified_methods.txt")
 SLEEP_BETWEEN_CALLS = 5
 MAX_RETRIES = 3
 
-def log(msg): print(msg, file=sys.stderr, flush=True)
+# --- SCREEN LOG (same style as scripts/lib/log.sh) ---
+# One short line per step; raw answers and reasoning go to smells.log in OUTPUT_DIR.
+# LOG_LEVEL=quiet|normal|debug (debug also prints the details), NO_COLOR=1 turns colours off.
+import time
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")   # ✔ ⚠ ✖ on a Windows console (cp1252)
+    except Exception:
+        pass
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "normal").strip().lower()
+_COLOR = sys.stderr.isatty() and not os.environ.get("NO_COLOR")
+def _c(code, text): return f"\033[{code}m{text}\033[0m" if _COLOR else text
+_START = time.time()
+_ROOT = os.getcwd().replace("\\", "/")
+_DETAIL_FILE = None
+
+def _ts(): return time.strftime("%H:%M:%S")
+def fmt_secs(s):
+    s = int(s)
+    return f"{s // 60}m {s % 60}s" if s >= 60 else f"{s}s"
+def rel(path):
+    p = str(path).replace("\\", "/")
+    return p[len(_ROOT) + 1:] if p.startswith(_ROOT + "/") else p
+def short(path):
+    """A source path from the package on: .../src/main/java/net/x/Foo.java -> net/x/Foo.java"""
+    return str(path).replace("\\", "/").split("/main/java/", 1)[-1]
+def class_of(path): return short(path).rsplit("/", 1)[-1].removesuffix(".java")
+def _out(line): print(line, file=sys.stderr, flush=True)
+
+def detail(msg):
+    """Details for smells.log only (on screen too with LOG_LEVEL=debug)."""
+    if _DETAIL_FILE:
+        _DETAIL_FILE.write(msg + "\n")
+        _DETAIL_FILE.flush()
+    if LOG_LEVEL == "debug":
+        _out(_c(2, msg))
+def log_head(msg): detail(f"== {msg}"); _out(f"[{_ts()}] " + _c("1;36", f"▶ {msg}"))
+def log_info(msg):
+    detail(msg)
+    if LOG_LEVEL != "quiet":
+        _out(f"[{_ts()}]   {msg}")
+def log_ok(msg):   detail(f"OK {msg}");    _out(f"[{_ts()}] " + _c(32, f"✔ {msg}"))
+def log_warn(msg): detail(f"WARN {msg}");  _out(f"[{_ts()}] " + _c(33, f"⚠ {msg}"))
+def log_err(msg):  detail(f"ERROR {msg}"); _out(f"[{_ts()}] " + _c(31, f"✖ {msg}"))
+
+_step = {}
+def step_begin(label):
+    _step.update(label=label, start=time.time())
+    if LOG_LEVEL == "debug":
+        _out(f"[{_ts()}] {label} ...")
+    else:
+        print(f"[{_ts()}] {(label + ' ').ljust(34, '.')} ", end="", file=sys.stderr, flush=True)
+def step_end(result, color=None, note=""):
+    """Closes the step line: the result in colour, then the time and an optional note."""
+    took = fmt_secs(time.time() - _step["start"])
+    text = _c(color, result) if color else result
+    tail = _c(2, f"({took}){'  ' + note if note else ''}")
+    if LOG_LEVEL == "debug":
+        _out(f"[{_ts()}] {_step['label']}: {text} {tail}")
+    else:
+        _out(f"{text} {tail}")
+    detail(f"{_step['label'].strip()}: {result} ({took}) {note}".rstrip())
+
+def fail(msg):
+    log_err(msg)
+    sys.exit(1)
 
 # --- ENVIRONMENT VARIABLE HELPERS ---
 def _env_flag(name):
@@ -63,7 +130,7 @@ def _env_limit(name):
         return None
     if raw.isdecimal() and int(raw) >= 1:
         return int(raw)
-    sys.exit(f"ERROR: invalid {name} '{raw}' — expected 'all' or an integer >= 1.")
+    fail(f"invalid {name} '{raw}' — expected 'all' or an integer >= 1.")
 
 # --- INPUT HELPERS ---
 def _load_templates():
@@ -79,17 +146,17 @@ def _build_targets(target_data):
     targets = []
     for file_path, info in target_data.items():
         if not isinstance(info, dict) or "class" not in info:
-            log(f"  [WARN] Skipping {file_path} — missing 'class' key in input JSON")
+            log_warn(f"skipped {short(file_path)} — missing 'class' key in the input JSON")
             continue
         methods = info.get("methods") or ([info["method"]] if "method" in info else [])
         if not methods:
-            log(f"  [WARN] Skipping {file_path} — no methods found")
+            log_warn(f"skipped {short(file_path)} — no methods found")
             continue
         method_sources = info.get("method_sources", {})
         for method in methods:
             source_code = method_sources.get(method)
             if source_code is None:
-                log(f"  [WARN] No method_sources entry for {method} — using the shared code of {file_path}")
+                log_warn(f"no source for {method} — using the whole code of {short(file_path)}")
                 source_code = info["class"]
             targets.append({
                 "class_id": f"C{len(targets) + 1}",
@@ -135,7 +202,7 @@ def _print_methods():
     print(f"{'#':<3} {'Class':<{class_width}} {'Method':<{method_width}} Change")
     for number, (class_name, method, change_type) in enumerate(rows, 1):
         print(f"{number:<3} {class_name:<{class_width}} {method:<{method_width}} {change_type}")
-    print(f"\n{len(rows)} methods — use e.g. MAX_METHODS=3 to check rows 1-3")
+    print(f"\n{len(rows)} methods — use e.g. METHOD='{rows[0][1]}' for one method, or MAX_METHODS=3 for rows 1-3")
 
 _list_templates = _env_flag("LIST_TEMPLATES")
 _list_methods   = _env_flag("LIST_METHODS")
@@ -156,16 +223,22 @@ max_templates = _env_limit("MAX_TEMPLATES")
 # Validate required environment variables
 for _required in ("LLM_API_KEY", "LLM_ENDPOINT"):
     if not os.environ.get(_required):
-        raise EnvironmentError(f"Required environment variable '{_required}' is not set. Please set it via GitHub secrets or .env file.")
+        fail(f"environment variable {_required} is not set (GitHub secrets or .env).")
+
+# Details of this run (raw answers, reasoning, retries): replaced every run.
+Path(OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
+DETAIL_LOG_PATH = os.path.join(OUTPUT_DIR, "smells.log")
+_DETAIL_FILE = open(DETAIL_LOG_PATH, "w", encoding="utf-8")
 
 # --- LOAD FILES ---
-log("Loading JSON files...")
 if not Path(TARGET_JSON_PATH).is_file():
-    raise FileNotFoundError(f"Required input file not found: {TARGET_JSON_PATH}")
+    fail(f"input not found: {rel(TARGET_JSON_PATH)} — run collect first.")
 target_data    = json.loads(Path(TARGET_JSON_PATH).read_text(encoding="utf-8"))
 templates_data = _load_templates()
 template_total = len(templates_data)
-log(f"Loaded {len(target_data)} target class(es) and {template_total} template(s).")
+LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-5")
+log_head(f"smells · {os.environ.get('SUT_NAME') or os.environ.get('SUT') or OUTPUT_DIR} · {LLM_MODEL}")
+log_info(f"input    : {rel(TARGET_JSON_PATH)} ({len(target_data)} file(s))")
 
 # --- SELECT TEMPLATES: TEMPLATES (by ID) first, then MAX_TEMPLATES (by count) ---
 _raw_templates = os.environ.get("TEMPLATES", "").strip()
@@ -173,16 +246,16 @@ if _raw_templates:
     _selected_ids = {x.strip().upper() for x in _raw_templates.split(",") if x.strip()}
     _unknown_ids = sorted(_selected_ids - {t["family_id"] for t in templates_data})
     if _unknown_ids or not _selected_ids:
-        sys.exit(f"ERROR: invalid TEMPLATES '{_raw_templates}' — unknown ID(s): {', '.join(_unknown_ids) or 'none given'}. Run LIST_TEMPLATES=1 to see the valid IDs.")
+        fail(f"invalid TEMPLATES '{_raw_templates}' — unknown ID(s): {', '.join(_unknown_ids) or 'none given'}. Run LIST_TEMPLATES=1 to see the valid IDs.")
     templates_data = [t for t in templates_data if t["family_id"] in _selected_ids]
 if max_templates is not None:
     if max_templates > len(templates_data):
-        log(f"  [NOTE] MAX_TEMPLATES={max_templates} is more than the {len(templates_data)} available — using them all.")
+        log_warn(f"MAX_TEMPLATES={max_templates} is more than the {len(templates_data)} available — using them all.")
     templates_data = templates_data[:max_templates]
 if not templates_data:
-    sys.exit(f"ERROR: no templates to check in {TEMPLATES_JSON_PATH}.")
+    fail(f"no templates to check in {TEMPLATES_JSON_PATH}.")
 known_family_ids = {t["family_id"] for t in templates_data}
-log(f"Templates: {len(templates_data)}/{template_total} ({', '.join(t['family_id'] for t in templates_data)})")
+log_info(f"templates: {len(templates_data)}/{template_total} ({', '.join(t['family_id'] for t in templates_data)})")
 
 # Build the template sent to the LLM: all its rules, plus one short example instead of the full list.
 def _compact(t):
@@ -200,15 +273,28 @@ def _compact(t):
     }
 
 # --- MAP TARGET DATA TO PROMPT FORMAT ---
-log("Preparing target JSON object(s)...")
 _all_targets = _build_targets(target_data)
+
+# METHOD: check only this method (its exact signature, as LIST_METHODS shows it). Its
+# result replaces only its own entry in applicability-results.json; the others are kept.
+ONLY_METHOD = os.environ.get("METHOD", "").strip()
+if ONLY_METHOD:
+    _all_targets = [t for t in _all_targets if t["method_signature"] == ONLY_METHOD]
+    if not _all_targets:
+        fail(f"METHOD '{ONLY_METHOD}' not found in {rel(TARGET_JSON_PATH)} — "
+             "use the exact signature from LIST_METHODS=1 smells.")
+    log_info(f"method   : {ONLY_METHOD} (only this one)")
+
 # Skipped methods stay out of the results: filter_methods_2.sh would count them as clean.
 target_json_object_list = _all_targets if max_methods is None else _all_targets[:max_methods]
 for target in target_json_object_list:
-    log(f"  [ADDED] {target['file_path']} :: {target['method_signature']}")
+    detail(f"method: {target['file_path']} :: {target['method_signature']}")
 for target in _all_targets[len(target_json_object_list):]:
-    log(f"  [SKIP] {target['file_path']} :: {target['method_signature']} — over MAX_METHODS")
-log(f"Methods: {len(target_json_object_list)}/{len(_all_targets)} ({len(_all_targets) - len(target_json_object_list)} skipped)")
+    detail(f"skipped (over MAX_METHODS): {target['file_path']} :: {target['method_signature']}")
+_n_skipped = len(_all_targets) - len(target_json_object_list)
+log_info(f"methods  : {len(target_json_object_list)}/{len(_all_targets)}"
+         + (f" ({_n_skipped} over MAX_METHODS)" if _n_skipped else ""))
+log_info(f"details  : {rel(DETAIL_LOG_PATH)}")
 
 # ---------------------------------------------------------------------------
 # FOCUSED PER-TEMPLATE PROMPT
@@ -287,28 +373,30 @@ SYSTEM_MSG = (
 
 def llm_call(prompt):
     """Single LLM call with MAX_RETRIES attempts. Returns parsed JSON or None."""
+    last_error = ""
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = client.chat.completions.create(
                 #model=os.environ.get("LLM_MODEL", "openai/gpt-oss-120b"),
-                model=os.environ.get("LLM_MODEL", "gpt-5"),
+                model=LLM_MODEL,
                 messages=[
                     {"role": "system", "content": SYSTEM_MSG},
                     {"role": "user",   "content": prompt},
                 ]
             )
             output_text = response.choices[0].message.content.strip()
-            if os.environ.get("DEBUG_LLM"):
-                log(f"  [DEBUG RAW] {output_text[:2000]}")
+            detail(f"raw answer: {output_text[:2000]}")
             parsed = extract_json(output_text)
             if parsed is not None:
                 return parsed
-            log(f"  [WARN] Attempt {attempt}/{MAX_RETRIES}: response is not valid JSON — retrying...")
+            detail(f"attempt {attempt}/{MAX_RETRIES}: the answer is not valid JSON")
+            last_error = "invalid JSON"
         except Exception as e:
-            log(f"  [WARN] Attempt {attempt}/{MAX_RETRIES}: API error: {e} — retrying...")
+            detail(f"attempt {attempt}/{MAX_RETRIES}: API error: {e}")
+            last_error = type(e).__name__
         if attempt < MAX_RETRIES:
             sleep(SLEEP_BETWEEN_CALLS)
-    log(f"  [ERROR] All {MAX_RETRIES} attempts failed.")
+    detail(f"all {MAX_RETRIES} attempts failed ({last_error})")
     return None
 
 
@@ -317,8 +405,6 @@ def llm_call(prompt):
 # Returns (applicable family IDs or None if every call failed, IDs actually checked).
 # ---------------------------------------------------------------------------
 def check_applicability(target):
-    log(f"  [CHECK] {target['file_path']} :: {target['method_signature']}")
-
     applicable = []
     checked = []
     for idx, template in enumerate(templates_data):
@@ -328,23 +414,30 @@ def check_applicability(target):
             .replace("{template_json}", json.dumps(compact, indent=2)) \
             .replace("{family_id}",     template["family_id"]) \
             .replace("{example}",       json.dumps(compact.get("example") or "N/A"))
+        step_begin(f"  {template['family_id']} {template['root_cause'][:24]}")
         result = llm_call(prompt)
         if result is None:
-            log(f"  [WARN] {template['family_id']}: LLM call failed — skipping")
+            step_end(f"FAIL llm error ({MAX_RETRIES} tries)", 31, f"→ {rel(DETAIL_LOG_PATH)}")
+            if idx < len(templates_data) - 1:
+                sleep(SLEEP_BETWEEN_CALLS)
             continue
         checked.append(template["family_id"])
         entry = result if isinstance(result, dict) else (result[0] if isinstance(result, list) and result else None)
+        if isinstance(entry, dict):
+            detail(f"{template['family_id']} reasoning: {entry.get('reasoning', '')}")
         if entry and entry.get("applicable") is True and entry.get("family_id") in known_family_ids:
             applicable.append(entry["family_id"])
-            log(f"  [MATCH] {entry['family_id']}: {entry.get('reason', '')[:80]}")
+            step_end("MATCH", "1;33", str(entry.get("reason", ""))[:70])
+        else:
+            step_end("no", 32)
         if idx < len(templates_data) - 1:
             sleep(SLEEP_BETWEEN_CALLS)
 
     if not checked:
-        log(f"  [ERROR] All template calls failed for {target['file_path']} :: {target['method_signature']}")
+        log_err("every template check failed — the method is left out of smelly/clean")
         return None, checked
 
-    log(f"  [CHECK] Applicable: {applicable if applicable else 'none'}")
+    log_info(f"smelly: {', '.join(applicable)}" if applicable else "clean")
     return applicable, checked
 
 
@@ -352,16 +445,15 @@ def check_applicability(target):
 # MAIN — check applicability for each target
 # ---------------------------------------------------------------------------
 if not target_json_object_list:
-    log("No target methods found — nothing to process.")
     Path(OUTPUT_JSON_PATH).parent.mkdir(parents=True, exist_ok=True)
     Path(OUTPUT_JSON_PATH).write_text("[]", encoding="utf-8")
-    log(f"Written empty results to {OUTPUT_JSON_PATH}")
+    log_ok(f"no target methods — wrote empty results to {rel(OUTPUT_JSON_PATH)}")
     exit(0)
 
 all_results = []
 
 for i, target in enumerate(target_json_object_list):
-    log(f"\nProcessing: {target['file_path']} :: {target['method_signature']}")
+    log_head(f"[{i + 1}/{len(target_json_object_list)}] {class_of(target['file_path'])} :: {target['method_signature']}")
 
     applicable_families, templates_checked = check_applicability(target)
 
@@ -379,6 +471,26 @@ for i, target in enumerate(target_json_object_list):
 
 # --- WRITE OUTPUT TO FILE ---
 Path(OUTPUT_JSON_PATH).parent.mkdir(parents=True, exist_ok=True)
-Path(OUTPUT_JSON_PATH).write_text(json.dumps(all_results, indent=2), encoding="utf-8")
-log(f"Results written to {OUTPUT_JSON_PATH} ({len(all_results)} entries)")
-log(f"Checked {len(target_json_object_list)} method(s) × {len(templates_data)} template(s) = {len(target_json_object_list) * len(templates_data)} template checks")
+written = all_results
+if ONLY_METHOD and Path(OUTPUT_JSON_PATH).is_file():
+    # Keep the other methods' results; replace only the entries checked now.
+    try:
+        previous = json.loads(Path(OUTPUT_JSON_PATH).read_text(encoding="utf-8"))
+    except ValueError:
+        previous = []
+    done = {(r["file_path"], r["method_signature"]) for r in all_results}
+    written = [r for r in previous
+               if isinstance(r, dict) and (r.get("file_path"), r.get("method_signature")) not in done] + all_results
+Path(OUTPUT_JSON_PATH).write_text(json.dumps(written, indent=2), encoding="utf-8")
+n_smelly = sum(1 for r in all_results if r["applicable_families"])
+n_failed = sum(1 for r in all_results if r["check_failed"])
+n_clean  = len(all_results) - n_smelly - n_failed
+summary = (f"Done in {fmt_secs(time.time() - _START)} — {n_smelly} smelly · {n_clean} clean · {n_failed} failed"
+           f" ({len(all_results)} method(s) × {len(templates_data)} template(s))")
+_out("")
+(log_err if n_failed else log_ok)(summary)
+for r in all_results:
+    if r["applicable_families"]:
+        _out(f"           {class_of(r['file_path'])} :: {r['method_signature']}  → {', '.join(r['applicable_families'])}")
+_out("           " + _c(2, f"results: {rel(OUTPUT_JSON_PATH)}"))
+_out("           " + _c(2, f"details: {rel(DETAIL_LOG_PATH)}"))

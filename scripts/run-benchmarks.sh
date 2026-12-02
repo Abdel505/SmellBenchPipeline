@@ -32,72 +32,13 @@ BEST_FILE="${SUT_DATA_DIR}/best-result.json"
 mkdir -p "${SUT_DATA_DIR}"
 export RUN_AMBER="${RUN_AMBER:-1}"
 
-# --- Screen log ---
+# --- Screen log (lib/log.sh) ---
 # One short line per step; the noisy output (Maven, javac, JMH, dashboard) goes to
-# build/run-logs/<sut>/<step>.log (replaced every run). LOG_LEVEL=debug also shows
-# it on screen, LOG_LEVEL=quiet hides the info lines. Colours only on a terminal,
-# and never when NO_COLOR is set; every line also has a text marker (ok/FAIL/✔/✖).
-LOG_LEVEL="${LOG_LEVEL:-normal}"
+# build/run-logs/<sut>/<step>.log (replaced every run). LOG_LEVEL=debug|quiet, NO_COLOR=1.
+source "$(dirname "$0")/lib/log.sh"
 RUN_LOG_DIR="${ROOT_DIR}/build/run-logs/${SUT_NAME}"
 mkdir -p "${RUN_LOG_DIR}"
-ROOT_DIR_M="$(cygpath -m "${ROOT_DIR}" 2>/dev/null || echo "${ROOT_DIR}")"
-if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-  C_RESET=$'\e[0m' C_BOLD=$'\e[1m' C_DIM=$'\e[2m' C_RED=$'\e[31m' C_GREEN=$'\e[32m' C_YELLOW=$'\e[33m' C_CYAN=$'\e[36m'
-else
-  C_RESET="" C_BOLD="" C_DIM="" C_RED="" C_GREEN="" C_YELLOW="" C_CYAN=""
-fi
 RUN_START=$SECONDS
-ts()       { date +%H:%M:%S; }
-dim()      { printf '%s' "${C_DIM}$*${C_RESET}"; }
-fmt_secs() { local s=$1; if (( s >= 60 )); then echo "$((s / 60))m $((s % 60))s"; else echo "${s}s"; fi; }
-rel()      { local p="$1"; p="${p#"${ROOT_DIR}/"}"; p="${p#"${ROOT_DIR_M}/"}"; echo "$p"; }
-log_head() { echo "[$(ts)] ${C_BOLD}${C_CYAN}▶ $*${C_RESET}"; }
-log_info() { [[ "${LOG_LEVEL}" == quiet ]] || echo "[$(ts)]   $*"; }
-log_ok()   { echo "[$(ts)] ${C_GREEN}✔ $*${C_RESET}"; }
-log_warn() { echo "[$(ts)] ${C_YELLOW}⚠ $*${C_RESET}" >&2; }
-log_err()  { echo "[$(ts)] ${C_RED}✖ $*${C_RESET}" >&2; }
-
-# step_begin <label> … step_ok [file] | step_fail [file]: one aligned line per step,
-#   [12:00:01] build SUT (maven) ........... ok (1m 12s)  → build/run-logs/.../build-sut.log
-step_begin() {
-  STEP_LABEL="$1"; STEP_START=$SECONDS
-  if [[ "${LOG_LEVEL}" == debug ]]; then
-    echo "[$(ts)] ${STEP_LABEL} ..."
-  else
-    local s="${STEP_LABEL} "; while (( ${#s} < 34 )); do s+="."; done
-    printf '[%s] %s ' "$(ts)" "$s"
-  fi
-}
-step_ok() {
-  local took; took="$(fmt_secs $((SECONDS - STEP_START)))"
-  if [[ "${LOG_LEVEL}" == debug ]]; then
-    log_ok "${STEP_LABEL} (${took})"
-  else
-    echo "${C_GREEN}ok${C_RESET} $(dim "(${took})${1:+  → $(rel "$1")}")"
-  fi
-}
-step_fail() {
-  local took; took="$(fmt_secs $((SECONDS - STEP_START)))"
-  [[ "${LOG_LEVEL}" == debug ]] || echo "${C_RED}FAIL${C_RESET}"
-  log_err "${STEP_LABEL} failed (${took})${1:+ → $(rel "$1")}"
-  if [[ -n "${1:-}" && -s "$1" && "${LOG_LEVEL}" != debug ]]; then
-    tail -n 20 "$1" | sed 's/^/      /' >&2
-  fi
-}
-
-# run_step <label> <log name> <command...>: runs the command with its output in
-# build/run-logs/<sut>/<log name>.log; on failure shows the last 20 lines and exits.
-run_step() {
-  local label="$1" file="${RUN_LOG_DIR}/$2.log" rc=0; shift 2
-  step_begin "${label}"
-  if [[ "${LOG_LEVEL}" == debug ]]; then
-    "$@" 2>&1 | tee "${file}" || rc=$?
-  else
-    "$@" > "${file}" 2>&1 || rc=$?
-  fi
-  if (( rc != 0 )); then step_fail "${file}"; exit "${rc}"; fi
-  step_ok "${file}"
-}
 
 # --- Pin a Gradle-8.8-compatible JDK ---
 # Gradle 8.8's embedded Kotlin DSL compiler can't parse version strings from JDKs
@@ -326,7 +267,7 @@ build_sut() {
   esac
 }
 case "${SUT_BUILD_TOOL}" in
-  maven|gradle) run_step "build SUT (${SUT_BUILD_TOOL})" build-sut build_sut ;;
+  maven|gradle) run_step "build SUT (${SUT_BUILD_TOOL})" "${RUN_LOG_DIR}/build-sut.log" build_sut ;;
   none)         log_info "build SUT : skipped (SUT_BUILD_TOOL=none, using existing classes)" ;;
   *)            log_err "unknown SUT_BUILD_TOOL '${SUT_BUILD_TOOL}' (maven|gradle|none)"; exit 1 ;;
 esac
@@ -360,7 +301,7 @@ compile_benchmarks() {
     -cp "${CP}" -processorpath "${AMBER_PROC}${SEP}${AMBER_CORE}" \
     -d "$(winpath "${JMH_OUT}")" "@$(winpath "${JMH_OUT}/sources.txt")"
 }
-run_step "compile benchmarks ($(wc -l < "${JMH_OUT}/sources.txt" | tr -d ' ') files)" javac compile_benchmarks
+run_step "compile benchmarks ($(wc -l < "${JMH_OUT}/sources.txt" | tr -d ' ') files)" "${RUN_LOG_DIR}/javac.log" compile_benchmarks
 
 # 3) Run JMH. Same flags/defaults as the old jmhRun task; AMBER flags only when RUN_AMBER=1.
 JMH_ARGS=(-rf json -rff "$(winpath "${OUTFILE}")" -f "${JMH_FORKS:-5}" -t 1
@@ -419,7 +360,7 @@ set -e
 
 if (( JMH_RC != 0 )) || [[ ! -f "${OUTFILE}" ]]; then
   log_err "JMH run failed (exit ${JMH_RC}, $(fmt_secs $((SECONDS - STEP_START)))) — no $(rel "${OUTFILE}") → $(rel "${JMH_LOG}")"
-  [[ "${LOG_LEVEL}" == debug ]] || tail -n 20 "${JMH_LOG}" | sed 's/^/      /' >&2
+  log_tail "${JMH_LOG}"
   exit 1
 fi
 log_ok "JMH run done ($(fmt_secs $((SECONDS - STEP_START)))) → $(rel "${OUTFILE}")"

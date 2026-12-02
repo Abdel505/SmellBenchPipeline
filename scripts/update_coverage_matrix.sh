@@ -38,6 +38,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # SUT paths (SUT_SRC_ROOT, SUT_DATA_DIR) come from suts/<name>.env.
 source "${SCRIPT_DIR}/lib/sut_config.sh"
 load_sut || exit 1
+source "${SCRIPT_DIR}/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 SMELLY_FILE="${1:-${SUT_OUTPUT_DIR}/smelly_methods.txt}"
 DELETED_FILE="${2:-${SUT_OUTPUT_DIR}/deleted_methods.txt}"
 MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
@@ -48,7 +49,9 @@ source "${SCRIPT_DIR}/lib/bench_store.sh"
 bench_store_pull
 export BENCH_STORE_PULLED=1
 
-log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+# Counters for the final summary.
+N_ADDED=0 N_KEPT=0 N_DELETED=0 N_DONE=0
+FAILED_METHODS=()
 
 # ---------------------------------------------------------------------------
 # Parsing helpers
@@ -118,11 +121,9 @@ handle_added() {
     local java_file="$1"
     local method="$2"
 
-    log "  [ADDED] ${java_file} :: ${method}"
-
     # Idempotency: if already in matrix treat as modified
     if grep -qF "${java_file}|${method}|" "$MATRIX"; then
-        log "  [WARN] Already in matrix — delegating to MODIFIED"
+        log_warn "already in the matrix — handled as MODIFIED"
         handle_modified "$java_file" "$method"
         return
     fi
@@ -133,9 +134,11 @@ handle_added() {
 
     if bash "${SCRIPT_DIR}/generate_benchmark.sh" "$java_file" "$method"; then
         echo "${java_file}|${method}|${bench_class}|" >> "$MATRIX"
-        log "  [OK] Added row: ${java_file}|${method}|${bench_class}|"
+        N_ADDED=$((N_ADDED + 1))
+        log_info "matrix row added: ${bench_class}"
     else
-        log "  [ERROR] Generation failed for ${method} — no matrix row added"
+        FAILED_METHODS+=("$(basename "$java_file" .java) :: ${method}")
+        log_info "no matrix row added (generation failed)"
         return 1
     fi
 }
@@ -144,31 +147,30 @@ handle_modified() {
     local java_file="$1"
     local method="$2"
 
-    log "  [MODIFIED] ${java_file} :: ${method}"
-
     local old_bench_class
     old_bench_class="$(lookup_matrix "$java_file" "$method")"
 
     if [[ -z "$old_bench_class" ]]; then
-        log "  [WARN] Not found in matrix — delegating to ADDED"
+        log_warn "not in the matrix — handled as ADDED"
         handle_added "$java_file" "$method"
         return
     fi
 
-    log "  [SKIP] ${method} already has benchmark ${old_bench_class} — keeping existing"
+    N_KEPT=$((N_KEPT + 1))
+    log_info "kept: already has ${old_bench_class}"
 }
 
 handle_deleted() {
     local java_file="$1"
     local method="$2"
 
-    log "  [DELETED] ${java_file} :: ${method}"
+    log_head "DELETED  $(basename "$java_file" .java) :: ${method}"
 
     local old_bench_class
     old_bench_class="$(lookup_matrix "$java_file" "$method")"
 
     if [[ -z "$old_bench_class" ]]; then
-        log "  [WARN] ${method} not found in matrix — nothing to delete"
+        log_warn "not in the matrix — nothing to delete"
         return 0
     fi
 
@@ -177,15 +179,16 @@ handle_deleted() {
     bench_file="$(bench_file_for "$java_file" "$method")"
     if [[ -f "$bench_file" ]]; then
         rm -f "$bench_file"
-        log "  Deleted benchmark file: ${bench_file}"
+        log_info "deleted $(rel "$bench_file")"
     else
-        log "  [WARN] Benchmark file not found: ${bench_file}"
+        log_warn "benchmark file not found: $(rel "$bench_file")"
     fi
 
     # Remove matrix row
     grep -vF "${java_file}|${method}|" "$MATRIX" > "${MATRIX}.tmp" || true
     mv "${MATRIX}.tmp" "$MATRIX"
-    log "  [OK] Removed row for ${method}"
+    N_DELETED=$((N_DELETED + 1))
+    log_info "matrix row removed: ${old_bench_class}"
 
     # Remove from best-result.json (persistent — not overwritten by next run)
     local best_file="${SUT_DATA_DIR}/best-result.json"
@@ -198,7 +201,7 @@ handle_deleted() {
            '[.[] | select(.benchmark | startswith($bench) | not)]' \
            "$best_file" > "${best_file}.tmp" \
         && mv "${best_file}.tmp" "$best_file"
-        log "  Cleaned ${old_bench_class} from best-result.json"
+        log_info "removed ${old_bench_class} from best-result.json"
     fi
 }
 
@@ -206,14 +209,18 @@ handle_deleted() {
 # Main
 # ---------------------------------------------------------------------------
 
-log "=== update_coverage_matrix.sh starting ==="
-log "Smelly file : ${SMELLY_FILE}"
-log "Deleted file: ${DELETED_FILE}"
-log "Matrix      : ${MATRIX}"
+# count_lines <file> — non-empty lines, 0 when the file is missing.
+count_lines() { [[ -f "$1" ]] || { echo 0; return; }; grep -c . "$1" || true; }
+N_SMELLY="$(count_lines "$SMELLY_FILE")"
+log_head "matrix · ${SUT_NAME}"
+log_info "smelly : $(rel "$SMELLY_FILE") (${N_SMELLY})"
+log_info "deleted: $(rel "$DELETED_FILE") ($(count_lines "$DELETED_FILE"))"
+log_info "matrix : $(rel "$MATRIX")"
 
 # Fail before touching anything if METHOD is not in the smelly file
 if [[ -n "$METHOD" ]]; then
-    log "Method      : ${METHOD}"
+    log_info "method : ${METHOD} (only this one)"
+    N_SMELLY=1
     method_found=0
     if [[ -f "$SMELLY_FILE" ]]; then
         while IFS= read -r line <&3 || [[ -n "$line" ]]; do
@@ -226,7 +233,7 @@ if [[ -n "$METHOD" ]]; then
         done 3< "$SMELLY_FILE"
     fi
     if [[ $method_found -eq 0 ]]; then
-        log "ERROR: METHOD '${METHOD}' not found in ${SMELLY_FILE} — use the exact signature from that file."
+        log_err "METHOD '${METHOD}' not found in $(rel "$SMELLY_FILE") — use the exact signature from that file."
         exit 1
     fi
 fi
@@ -239,9 +246,8 @@ ERRORS=0
 declare -A DELETED_SET
 
 if [[ -n "$METHOD" ]]; then
-    log "METHOD is set — skipping deleted methods."
+    log_info "METHOD is set — deleted methods skipped"
 elif [[ -f "$DELETED_FILE" && -s "$DELETED_FILE" ]]; then
-    log "--- Processing DELETED methods ---"
     while IFS= read -r line <&3 || [[ -n "$line" ]]; do
         [[ -z "$line" ]] && continue
         parsed="$(parse_fqn_entry "$line")"
@@ -251,14 +257,13 @@ elif [[ -f "$DELETED_FILE" && -s "$DELETED_FILE" ]]; then
         handle_deleted "$java_file" "$method" || ERRORS=$((ERRORS + 1))
     done 3< "$DELETED_FILE"
 else
-    log "No deleted methods."
+    : # no deleted methods
 fi
 
 # --- Step 2: process smelly (added/modified) methods ---
 # Each method now has its own benchmark file, so we can process each method
 # independently with no overwrite risk.
 if [[ -f "$SMELLY_FILE" && -s "$SMELLY_FILE" ]]; then
-    log "--- Processing SMELLY (added/modified) methods ---"
 
     while IFS= read -r line <&3 || [[ -n "$line" ]]; do
         [[ -z "$line" ]] && continue
@@ -270,22 +275,33 @@ if [[ -f "$SMELLY_FILE" && -s "$SMELLY_FILE" ]]; then
         [[ -n "$METHOD" && "$method" != "$METHOD" ]] && continue
 
         if [[ -n "${DELETED_SET[$key]+_}" ]]; then
-            log "  [SKIP] ${method} was deleted — not re-adding"
+            log_info "skip ${method}: deleted in this change"
             continue
         fi
 
+        N_DONE=$((N_DONE + 1))
         if grep -qF "${java_file}|${method}|" "$MATRIX" 2>/dev/null; then
+            log_head "[${N_DONE}/${N_SMELLY}] MODIFIED  $(basename "$java_file" .java) :: ${method}"
             handle_modified "$java_file" "$method" || ERRORS=$((ERRORS + 1))
         else
+            log_head "[${N_DONE}/${N_SMELLY}] ADDED  $(basename "$java_file" .java) :: ${method}"
             handle_added "$java_file" "$method" || ERRORS=$((ERRORS + 1))
         fi
     done 3< "$SMELLY_FILE"
 else
-    log "No smelly methods."
+    log_info "no smelly methods — nothing to generate"
 fi
 
 # Save adds/deletes back to benchmarks/ (tracked).
 bench_store_push
 
-log "=== Done === errors: ${ERRORS}"
+SUMMARY="Done in $(fmt_secs $((SECONDS - LOG_START))) — ${N_ADDED} added · ${N_KEPT} kept · ${N_DELETED} deleted · ${ERRORS} failed"
+echo
+if (( ERRORS == 0 )); then
+    log_ok "$SUMMARY"
+else
+    log_err "$SUMMARY"
+    for m in "${FAILED_METHODS[@]}"; do echo "           failed: $m"; done
+    echo "           $(dim "details: $(rel "${SUT_OUTPUT_DIR}/riepilogo.json")")"
+fi
 [[ $ERRORS -eq 0 ]]

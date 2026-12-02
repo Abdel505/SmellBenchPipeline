@@ -6,6 +6,7 @@
 
 _BS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$(dirname "${BASH_SOURCE[0]}")/sut_config.sh"
+declare -F log_info >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/log.sh"
 load_sut || return 1
 BENCH_STORE="${SUT_BENCH_STORE}"
 _BS_SUT="${SUT_GIT_DIR}"
@@ -16,7 +17,7 @@ bench_store_pull() {
   [[ -d "$BENCH_STORE" ]] || return 0
   mkdir -p "${_BS_SUT}/${_BS_SRC}"
   cp -R "${BENCH_STORE}/." "${_BS_SUT}/${_BS_SRC}/"
-  echo "[bench_store] Restored $(find "$BENCH_STORE" -name '*.java' | wc -l | tr -d ' ') file(s) from benchmarks/${SUT_NAME}"
+  log_info "bench store: Restored $(find "$BENCH_STORE" -name '*.java' | wc -l | tr -d ' ') file(s) from benchmarks/${SUT_NAME}"
 }
 
 # SUT -> store: mirror every generated file (= untracked .java in the SUT's benchmark module),
@@ -26,7 +27,7 @@ bench_store_push() {
   files="$(git -C "$_BS_SUT" ls-files --others --exclude-standard -- "${_BS_SRC}/*.java")" || return 1
   # Guard: an empty result on a non-pulled checkout would wipe the store.
   if [[ -z "$files" && -n "$(find "$BENCH_STORE" -name '*.java' 2>/dev/null)" ]]; then
-    echo "[bench_store] WARN: no generated files in SUT — store left untouched" >&2
+    log_warn "bench store: no generated files in SUT — store left untouched"
     return 0
   fi
   rm -rf "$BENCH_STORE" && mkdir -p "$BENCH_STORE"
@@ -36,5 +37,5 @@ bench_store_push() {
     mkdir -p "${BENCH_STORE}/$(dirname "$rel")"
     cp "${_BS_SUT}/${f}" "${BENCH_STORE}/${rel}"
   done <<< "$files"
-  echo "[bench_store] Saved $(wc -l <<< "$files" | tr -d ' ') file(s) to benchmarks/${SUT_NAME}"
+  log_info "bench store: Saved $(wc -l <<< "$files" | tr -d ' ') file(s) to benchmarks/${SUT_NAME}"
 }

@@ -22,11 +22,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # SUT configuration (SUT_GIT_DIR, SUT_SRC_FILTER, SUT_SRC_STRIP, SUT_SRC_ROOT) from suts/<name>.env.
 source "$(dirname "$0")/lib/sut_config.sh"
 load_sut || exit 1
+source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 mkdir -p "${SUT_OUTPUT_DIR}"
 
-echo "[detect_changed_methods] Detecting changed Java source files..."
-echo "[detect_changed_methods] SUT_GIT_DIR=${SUT_GIT_DIR}"
-echo "[detect_changed_methods] SUT_SRC_ROOT=${SUT_SRC_ROOT}"
+log_head "detect · ${SUT_NAME} · ${AST_BASE_REV:-HEAD~1}..HEAD"
+log_info "SUT_GIT_DIR=${SUT_GIT_DIR}"
+log_info "source : ${SUT_SRC_STRIP:-${SUT_SRC_ROOT}}"
 
 # Detect changed Java source files between the old commit (AST_BASE_REV, default HEAD~1) and HEAD.
 # The same AST_BASE_REV is the old side of the method comparison below (shortcut: compare <new> <old>).
@@ -35,7 +36,7 @@ git -C "${SUT_GIT_DIR}" diff "${AST_BASE_REV:-HEAD~1}" HEAD --name-only \
   > "${SUT_OUTPUT_DIR}/changed_files.txt" || true
 
 if [[ ! -s "${SUT_OUTPUT_DIR}/changed_files.txt" ]]; then
-  echo "[detect_changed_methods] No Java source changes detected."
+  log_ok "no Java source changes — nothing to analyse"
   # Ensure empty output files exist so downstream scripts don't fail
   : > "${SUT_OUTPUT_DIR}/added_methods.txt"
   : > "${SUT_OUTPUT_DIR}/modified_methods.txt"
@@ -43,11 +44,10 @@ if [[ ! -s "${SUT_OUTPUT_DIR}/changed_files.txt" ]]; then
   exit 0
 fi
 
-echo "[detect_changed_methods] Changed files:"
-cat "${SUT_OUTPUT_DIR}/changed_files.txt"
+log_info "changed: $(grep -c . "${SUT_OUTPUT_DIR}/changed_files.txt") Java file(s)"
+while IFS= read -r f; do if [[ -n "$f" ]]; then log_info "  ${f#"${SUT_SRC_STRIP}"}"; fi; done < "${SUT_OUTPUT_DIR}/changed_files.txt"
 
 # AST analysis: produces added/modified/deleted_methods.txt in pipeline-output/<sut>/
-echo "[detect_changed_methods] Running AST analysis..."
 
 # Transform paths: strip SUT source prefix and ".java" extension
 # e.g. byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java → net/bytebuddy/ClassFileVersion
@@ -66,13 +66,13 @@ sed "s|${SUT_SRC_STRIP}||; s|\.java\$||" \
 # multi-module SUT is analysed one module at a time; AST_OUT_DIR writes straight into
 # pipeline-output/<sut>/. The versions compared default to HEAD^ (AST_BASE_REV) and the
 # files on disk (AST_HEAD_REV unset); export either one to compare other revisions.
-(
+run_ast() {
   cd "${SUT_GIT_DIR}"
   AST_PATH_PREFIX="${SUT_SRC_STRIP}" AST_OUT_DIR="${SUT_OUTPUT_DIR}" \
     java -jar "${ROOT_DIR}/libs/ast-generator.jar" "${SUT_OUTPUT_DIR}/changed_classes.txt"
-)
+}
+run_step "AST analysis" "${SUT_OUTPUT_DIR}/ast-generator.log" run_ast
 
-echo "[detect_changed_methods] Done."
-[[ -f "${SUT_OUTPUT_DIR}/added_methods.txt" ]]    && echo "  added:    $(wc -l < "${SUT_OUTPUT_DIR}/added_methods.txt") methods"
-[[ -f "${SUT_OUTPUT_DIR}/modified_methods.txt" ]] && echo "  modified: $(wc -l < "${SUT_OUTPUT_DIR}/modified_methods.txt") methods"
-[[ -f "${SUT_OUTPUT_DIR}/deleted_methods.txt" ]]  && echo "  deleted:  $(wc -l < "${SUT_OUTPUT_DIR}/deleted_methods.txt") methods"
+count() { [[ -f "$1" ]] || { echo 0; return; }; grep -c . "$1" || true; }
+log_ok "Done in $(fmt_secs $((SECONDS - LOG_START))) — $(count "${SUT_OUTPUT_DIR}/added_methods.txt") added · $(count "${SUT_OUTPUT_DIR}/modified_methods.txt") modified · $(count "${SUT_OUTPUT_DIR}/deleted_methods.txt") deleted"
+echo "           $(dim "lists: $(rel "${SUT_OUTPUT_DIR}")/{added,modified,deleted}_methods.txt")"

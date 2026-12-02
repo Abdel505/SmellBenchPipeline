@@ -25,6 +25,8 @@ if [[ -f "${ROOT_DIR}/.env" ]]; then
   source "${ROOT_DIR}/.env"
   set +o allexport
 fi
+# Screen log: one line per step; v3, Maven and JMH output go to the generation logs.
+source "${ROOT_DIR}/scripts/lib/log.sh"
 
 # --- Args validation ---
 if [[ $# -ne 2 ]]; then
@@ -59,7 +61,7 @@ else
 fi
 JAVA_MAJOR="$("$JAVA_BIN" -version 2>&1 | sed -n '1s/^[^"]*"\([0-9]*\).*/\1/p')"
 if [[ -z "$JAVA_MAJOR" || "$JAVA_MAJOR" -lt 17 ]]; then
-  echo "ERROR: Chat2Benchmark v3 needs Java 17 or newer, but ${JAVA_BIN} is Java '${JAVA_MAJOR:-unknown}'. Set JAVA_HOME to a JDK 17+." >&2
+  log_err "Chat2Benchmark v3 needs Java 17 or newer, but ${JAVA_BIN} is Java '${JAVA_MAJOR:-unknown}'. Set JAVA_HOME to a JDK 17+."
   exit 1
 fi
 # On Windows the JVM otherwise prints in the code page (e.g. "Università" becomes
@@ -97,7 +99,7 @@ compile_bench_module() {
 # --- Path derivation ---
 SOURCE_FILE="$(realpath "$1")"
 if [[ ! -f "$SOURCE_FILE" ]]; then
-  echo "ERROR: source file not found: $SOURCE_FILE"
+  log_err "source file not found: $SOURCE_FILE"
   exit 1
 fi
 
@@ -170,7 +172,7 @@ C2B_OUTPUT="${C2B_OUTPUT%.java}Benchmark.java"
 C2B_JMH_ROOT="${C2B_OUTPUT%%/src/jmh/*}/src/jmh"   # the src/jmh tree v3 creates
 # v3 would overwrite, and the cleanup below delete, a real SUT file at that path.
 if [[ -f "$C2B_OUTPUT" ]] && git -C "$(dirname "$C2B_OUTPUT")" ls-files --error-unmatch "$C2B_OUTPUT" >/dev/null 2>&1; then
-  echo "ERROR: $C2B_OUTPUT is a tracked SUT file; Chat2Benchmark v3 would overwrite it. Aborting."
+  log_err "$(rel "$C2B_OUTPUT") is a tracked SUT file; Chat2Benchmark v3 would overwrite it. Aborting."
   exit 1
 fi
 mkdir -p "$TARGET_DIR"
@@ -197,8 +199,6 @@ trap 'rm -f "$INPUT_JSON"; cleanup_c2b_output' EXIT
 # a plain method's label is its method id.
 printf '{ "%s": ["%s"] }\n' "$SOURCE_FILE_WIN" "$METHOD_LABEL" > "$INPUT_JSON"
 
-log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
-
 # --- Method-target validation (benchmark_calls_target() and its helpers) ---
 # Lives in scripts/lib/benchmark_validation.sh so it can also be driven
 # standalone via scripts/validate_benchmark.sh, independent of a full
@@ -211,6 +211,8 @@ source "${ROOT_DIR}/scripts/lib/benchmark_validation.sh"
 #   original.java                  the benchmark exactly as v3 generated it
 #   check<N>.java                  the version checked in round N (after fix N, if N > 0)
 #   check<N>_<reason>.error.txt    the error of a failed check, as sent to fix mode
+#   check<N>_compile.log / check<N>_jmh.log   the full build / short JMH run output
+#   v3_generate.log, v3_fix<N>.log Chat2Benchmark's own output (e.g. a crash)
 #   final.java                     the benchmark that passed
 # One entry per benchmark goes into pipeline-output/<sut>/riepilogo.json.
 # A benchmark that still fails at the end is also copied to rejected-benchmarks/.
@@ -230,7 +232,7 @@ write_summary() {   # <status: SUCCESS|FAILED|NO_OUTPUT|ERROR>
   S_LOGS="$(winpath "$(realpath "$LOG_DIR")")" S_ROOT="$(winpath "$ROOT_DIR")" \
   S_CHECKS="${CHECKS[*]:-}" S_MODEL="$BENCH_MODEL" S_SUT="${SUT_NAME:-}" \
   S_COMMIT="$(git -C "$SUT_GIT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)" \
-  python - <<'PYEOF' || log "  WARN: could not write riepilogo.json"
+  python - <<'PYEOF' || log_warn "could not write riepilogo.json"
 import json, os, datetime
 e = os.environ
 def rel(path, start):   # "/"-separated relative path; the path itself if not below start
@@ -306,7 +308,7 @@ source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"
 jmh_check_cp() {
   [[ -n "$JMH_CHECK_CP" ]] && return 0
   local extra="" jar
-  extra="$(sut_bench_cp "${SEP}")" || return 1
+  extra="$(sut_bench_cp "${SEP}" 2>> "${LOG_DIR}/classpath.log")" || return 1
   JMH_CHECK_CP="${JMH_CORE}${SEP}$(winpath "${SUT_GIT_DIR}/${SUT_CLASSES_DIR}")"
   while IFS= read -r jar; do [[ -n "$jar" ]] && JMH_CHECK_CP+="${SEP}$(winpath "$jar")"; done <<< "$extra"
   return 0
@@ -320,18 +322,20 @@ short_jmh_run() {
     return 1
   fi
   rm -rf "$JMH_CHECK_DIR" && mkdir -p "$JMH_CHECK_DIR"
-  local out rc=0
-  log "  Short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true, timeout ${JMH_CHECK_TIMEOUT}s)..."
+  local out rc=0 jmh_log="${LOG_DIR}/check${fix}_jmh.log"
   if ! out="$("$JAVAC_BIN" -J-Dfile.encoding=UTF-8 -nowarn --release 17 -encoding UTF-8 \
                 -cp "$JMH_CHECK_CP" -processorpath "${JMH_PROC}${SEP}${JMH_CORE}" \
                 -d "$(winpath "$JMH_CHECK_DIR")" "$(winpath "$TARGET")" 2>&1)"; then
+    printf '%s\n' "$out" > "$jmh_log"
     CHECK_KIND="jmh-compile"
     CHECK_ERROR="$(compile_errors "$out")"
     return 1
   fi
+  CHECK_PASSED+=" jmh-compile ✓"
   out="$(timeout "$JMH_CHECK_TIMEOUT" "$JAVA_BIN" "${JAVA_UTF8[@]}" \
            -cp "$(winpath "$JMH_CHECK_DIR")${SEP}${JMH_CHECK_CP}" org.openjdk.jmh.Main \
            "\\.${BENCH_CLASS}\\." -f 0 -i 1 -wi 0 -bm ss -foe true 2>&1)" || rc=$?
+  printf '%s\n' "$out" > "$jmh_log"
   if (( rc == 124 )); then
     CHECK_KIND="jmh-timeout"
     CHECK_ERROR="The benchmark compiles, but one short JMH run (single shot, 1 iteration, no warm-up) did not finish within ${JMH_CHECK_TIMEOUT} seconds. Make each @Benchmark invocation, and the @Setup work, fast enough."
@@ -352,7 +356,7 @@ $(grep -vE '^# |^$' <<< "$out" | sed -E 's#[^ ]*/src/(main|jmh)/java/##' | tail 
 # Checks the benchmark at TARGET. Returns 0 if it passes; otherwise sets
 # CHECK_KIND (short reason) and CHECK_ERROR (text for fix mode) and returns 1.
 check_benchmark() {
-  CHECK_KIND=""; CHECK_ERROR=""
+  CHECK_KIND=""; CHECK_ERROR=""; CHECK_PASSED=""   # CHECK_PASSED: "compile ✓ ..." for the screen
 
   # @Benchmark method names that differ only in case (e.g. "foo_withHints" vs
   # "foo_WithHints"): JMH generates one public <BenchClass>_<method>_jmhTest
@@ -393,31 +397,33 @@ check_benchmark() {
         "${bench_mod_dir}/target/classes/${package_path}/jmh_generated/${BENCH_CLASS}_"* \
         "${bench_mod_dir}/build/classes/java/main/${package_path}/jmh_generated/${BENCH_CLASS}_"*
 
-  log "  Compiling with ${SUT_BUILD_TOOL} (${SUT_BENCH_MODULE:-root} module)..."
-  local out
-  if ! out="$(compile_bench_module 2>&1)"; then
+  local out rc=0
+  out="$(compile_bench_module 2>&1)" || rc=$?
+  printf '%s\n' "$out" > "${LOG_DIR}/check${fix}_compile.log"
+  if (( rc != 0 )); then
     CHECK_KIND="compile"
     CHECK_ERROR="$(compile_errors "$out")"
     return 1
   fi
+  CHECK_PASSED="compile ✓"
 
   if ! benchmark_calls_target "$TARGET" "$METHOD" "$METHOD_ID" "$SOURCE_FILE"; then
     CHECK_KIND="method-target"
     CHECK_ERROR="The benchmark compiles, but it does not measure the target method. Every @Benchmark method must call ${TARGET_DESC} (this exact overload). Problem found: ${BV_FAILURE_REASON:-a @Benchmark method does not call ${METHOD}()}."
     return 1
   fi
-  log "  Method-target check: PASS — every @Benchmark method calls ${METHOD}()"
+  CHECK_PASSED+=" method-target ✓"
 
   short_jmh_run || return 1
-  log "  Short JMH run: PASS"
+  CHECK_PASSED+=" jmh-run ✓"
   return 0
 }
 
-log "Starting benchmark generation for ${CLASS_NAME}.${METHOD}"
-log "Source  : $SOURCE_FILE"
-log "Target  : $TARGET"
-log "BenchClass: $BENCH_CLASS"
-log "Chat2Benchmark v3 output: $C2B_OUTPUT (moved to the target)"
+GEN_START=$SECONDS
+log_head "${BENCH_CLASS}"
+log_info "method : ${METHOD_LABEL}"
+log_info "source : $(rel "$SOURCE_FILE")"
+log_info "logs   : $(rel "$LOG_DIR")/"
 
 # LLMClient reads OPENAI_API_KEY from env
 export OPENAI_API_KEY="$BENCH_API_KEY"
@@ -426,62 +432,75 @@ export OPENAI_API_KEY="$BENCH_API_KEY"
 # (e.g. a set -e failure) is recorded as ERROR.
 trap 'rm -f "$INPUT_JSON"; cleanup_c2b_output; [[ -n "$SUMMARY_DONE" ]] || write_summary ERROR' EXIT
 
+# v3_error <log file> — the exception name from a v3 crash, else "exit code".
+v3_error() { grep -m1 -oE '[A-Za-z0-9_.]*(Exception|Error)\b' "$1" 2>/dev/null | sed 's/.*\.//' || true; }
+
 # --- 1. Generation (one call) ---
 # A stale file from an earlier run must not be mistaken for this run's output.
 cleanup_c2b_output
-"$JAVA_BIN" "${JAVA_UTF8[@]}" -jar "$JAR" "$INPUT_JSON" -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL" || true
+step_begin "generate (${BENCH_MODEL})"
+GEN_LOG="${LOG_DIR}/v3_generate.log"
+log_quiet_run "$GEN_LOG" "$JAVA_BIN" "${JAVA_UTF8[@]}" -jar "$JAR" "$INPUT_JSON" -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL" || true
 
 # Automatic move: production module (src/jmh/java) -> benchmark module.
 if [[ ! -f "$C2B_OUTPUT" ]]; then
-  log "FAILED — Chat2Benchmark produced no output (expected: $C2B_OUTPUT)"
+  step_fail "$GEN_LOG"
+  log_err "FAILED — Chat2Benchmark produced no output ($(fmt_secs $((SECONDS - GEN_START))))"
   write_summary NO_OUTPUT
   exit 1
 fi
 mv -f "$C2B_OUTPUT" "$TARGET"
 cleanup_c2b_output
-log "Moved Chat2Benchmark output to the benchmark module: $TARGET"
+step_ok
 cp -f "$TARGET" "${LOG_DIR}/original.java"
 normalize_benchmark
 
 # --- 2. Check, and fix mode on failure (up to MAX_FIXES rounds) ---
 for ((fix = 0; ; fix++)); do
-  log "Check $((fix + 1))/$((MAX_FIXES + 1)) — ${BENCH_CLASS}"
+  step_begin "check $((fix + 1))/$((MAX_FIXES + 1))"
   cp -f "$TARGET" "${LOG_DIR}/check${fix}.java"
   if check_benchmark; then
     CHECKS+=("${fix}:pass")
+    step_ok "" "${CHECK_PASSED}"
     cp -f "$TARGET" "${LOG_DIR}/final.java"
-    log "SUCCESS — benchmark written to $TARGET (after ${fix} fix round(s))"
+    log_ok "SUCCESS after ${fix} fix(es) ($(fmt_secs $((SECONDS - GEN_START)))) → $(rel "$TARGET")"
     write_summary SUCCESS
     bench_store_push   # keep benchmarks/ in sync (also for standalone genbench runs)
     exit 0
   fi
   CHECKS+=("${fix}:${CHECK_KIND}")
-  log "  Check failed (${CHECK_KIND})"
 
   # v3 reads error.txt strictly as UTF-8 (MalformedInputException otherwise), so
   # any byte that is still not valid UTF-8 is dropped.
   # (iconv -c exits 1 when it drops bytes, hence || true under set -e/pipefail.)
   ERROR_FILE="${LOG_DIR}/check${fix}_${CHECK_KIND}.error.txt"
   printf '%s\n' "$CHECK_ERROR" | iconv -c -f UTF-8 -t UTF-8 > "$ERROR_FILE" || true
+  step_warn "${CHECK_KIND}" "$ERROR_FILE"
 
   # A pipeline problem (not the benchmark's) cannot be fixed by the LLM.
   if [[ "$CHECK_KIND" == jmh-classpath ]]; then
-    log "  ${CHECK_ERROR} — stopping without fix mode"
+    log_err "${CHECK_ERROR} — stopping without fix mode (see $(rel "${LOG_DIR}/classpath.log"))"
     break
   fi
   (( fix < MAX_FIXES )) || break
 
   # Fix mode overwrites TARGET in place with the corrected code.
-  log "  Fix mode $((fix + 1))/${MAX_FIXES} with the ${CHECK_KIND} error"
-  "$JAVA_BIN" "${JAVA_UTF8[@]}" -jar "$JAR" -fix "$(winpath "$TARGET")" "$(winpath "$ERROR_FILE")" \
-       -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL" \
-    || log "  Fix mode call failed — checking the file as it is"
+  step_begin "fix $((fix + 1))/${MAX_FIXES}"
+  FIX_LOG="${LOG_DIR}/v3_fix$((fix + 1)).log"
+  if log_quiet_run "$FIX_LOG" "$JAVA_BIN" "${JAVA_UTF8[@]}" -jar "$JAR" -fix "$(winpath "$TARGET")" "$(winpath "$ERROR_FILE")" \
+       -host "$BENCH_ENDPOINT" -mdl "$BENCH_MODEL"; then
+    step_ok
+  else
+    err="$(v3_error "$FIX_LOG")"
+    step_warn "v3 crashed (${err:-exit code}) — checking the file as it is" "$FIX_LOG"
+  fi
   normalize_benchmark
 done
 
 mkdir -p "$REJECTED_DIR"
 cp -f "$TARGET" "${REJECTED_DIR}/${BENCH_CLASS}.java" 2>/dev/null || true
 rm -f "$TARGET"
-log "FAILED — no valid benchmark for ${BENCH_CLASS} after 1 generation + ${fix} fix round(s) (logs: ${LOG_DIR})"
+log_err "FAILED after ${fix} fix(es) ($(fmt_secs $((SECONDS - GEN_START)))) — last error: ${CHECK_KIND}"
+log_info "saved  : $(rel "${REJECTED_DIR}/${BENCH_CLASS}.java")"
 write_summary FAILED
 exit 1

@@ -30,6 +30,7 @@ maybe_show_help "${1:-}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${ROOT_DIR}/scripts/lib/sut_config.sh"
 load_sut || exit 1
+source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 
 APPLICABILITY_JSON="${SUT_OUTPUT_DIR}/applicability-results.json"
 ADDED_METHODS="${SUT_OUTPUT_DIR}/added_methods.txt"
@@ -37,7 +38,7 @@ MODIFIED_METHODS="${SUT_OUTPUT_DIR}/modified_methods.txt"
 SMELLY_OUT="${SUT_OUTPUT_DIR}/smelly_methods.txt"
 CLEAN_OUT="${SUT_OUTPUT_DIR}/clean_methods.txt"
 
-log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [filter_methods_2] $*"; }
+FILTER_LOG="${SUT_OUTPUT_DIR}/filter.log"
 
 mkdir -p "${SUT_OUTPUT_DIR}"
 
@@ -45,10 +46,11 @@ mkdir -p "${SUT_OUTPUT_DIR}"
 # Split smelly / clean from applicability-results.json
 # ---------------------------------------------------------------------------
 
-log "Reading applicability check results from ${APPLICABILITY_JSON} ..."
+log_head "filter · ${SUT_NAME}"
+log_info "input  : $(rel "$APPLICABILITY_JSON")"
 
 if [[ ! -f "$APPLICABILITY_JSON" ]]; then
-    log "Input file not found: ${APPLICABILITY_JSON} — run smell_applicability_checker.py first."
+    log_err "input not found: $(rel "$APPLICABILITY_JSON") — run smell_applicability_checker.py first."
     exit 1
 fi
 
@@ -141,7 +143,15 @@ Path(clean_out).write_text("\n".join(clean)  + ("\n" if clean  else ""), encodin
 print(f"smelly={len(smelly)} clean={len(clean)}")
 PYEOF
 
-python "$_TMPPY" "$SMELLY_OUT" "$CLEAN_OUT" "$APPLICABILITY_JSON" "$ADDED_METHODS" "$MODIFIED_METHODS"
+# Per-method notes ("[SKIP] ... check_failed") go to filter.log and are shown as warnings.
+log_quiet_run "$FILTER_LOG" python "$_TMPPY" "$SMELLY_OUT" "$CLEAN_OUT" "$APPLICABILITY_JSON" "$ADDED_METHODS" "$MODIFIED_METHODS" \
+    || { log_err "filter failed → $(rel "$FILTER_LOG")"; log_tail "$FILTER_LOG"; exit 1; }
+if [[ "${LOG_LEVEL}" != debug ]]; then
+    while IFS= read -r line; do
+        line="${line%$'\r'}"; line="${line#*\[SKIP\] }"
+        log_warn "skipped ${line//${SUT_GIT_DIR}\//}"
+    done < <(grep -F '[SKIP]' "$FILTER_LOG" || true)
+fi
 
 # ---------------------------------------------------------------------------
 # Summary
@@ -150,9 +160,9 @@ python "$_TMPPY" "$SMELLY_OUT" "$CLEAN_OUT" "$APPLICABILITY_JSON" "$ADDED_METHOD
 SMELLY_COUNT=$(wc -l < "$SMELLY_OUT" | tr -d ' ')
 CLEAN_COUNT=$(wc -l  < "$CLEAN_OUT"  | tr -d ' ')
 
-log "Smelly methods : $SMELLY_COUNT → $SMELLY_OUT"
-log "Clean methods  : $CLEAN_COUNT → $CLEAN_OUT"
-
+log_ok "Done in $(fmt_secs $((SECONDS - LOG_START))) — ${SMELLY_COUNT} smelly · ${CLEAN_COUNT} clean"
+echo "           $(dim "smelly: $(rel "$SMELLY_OUT")")"
+echo "           $(dim "clean : $(rel "$CLEAN_OUT")")"
 if [[ "$SMELLY_COUNT" -eq 0 ]]; then
-    log "No smelly methods found — benchmark generation will be skipped."
+    log_info "no smelly methods — benchmark generation will be skipped"
 fi
