@@ -39,9 +39,28 @@ if [[ -n "${SUT_REF:-}" ]]; then
     git -C "${SUT_GIT_DIR}" remote set-url origin "${SUT_REPO_URL}"
     force=()   # an existing (local) clone: never throw away its changes
   fi
-  git -C "${SUT_GIT_DIR}" fetch -q --depth 2 origin "${SUT_REF}"
-  git -C "${SUT_GIT_DIR}" checkout -q "${force[@]}" --detach FETCH_HEAD
-  echo "[ci_load_sut] Checked out ${SUT_REF} into ${SUT_GIT_DIR}"
+  if git -C "${SUT_GIT_DIR}" fetch -q --depth 2 origin "${SUT_REF}" 2>/dev/null; then
+    target="$(git -C "${SUT_GIT_DIR}" rev-parse FETCH_HEAD)"
+  else
+    # GitHub fetches only a full SHA or a branch/tag name, not a short SHA (e.g. one typed
+    # in the Run workflow form). Fetch the SUT branch and deepen it until the commit and
+    # its parent (detect diffs HEAD~1..HEAD) are in the clone.
+    target=""
+    git -C "${SUT_GIT_DIR}" fetch -q --depth 50 origin "${SUT_BRANCH}" || true
+    for _ in $(seq 1 30); do
+      if git -C "${SUT_GIT_DIR}" rev-parse --verify -q "${SUT_REF}~1^{commit}" >/dev/null; then
+        target="$(git -C "${SUT_GIT_DIR}" rev-parse --verify "${SUT_REF}^{commit}")"
+        break
+      fi
+      git -C "${SUT_GIT_DIR}" fetch -q --deepen=200 origin "${SUT_BRANCH}" || break
+    done
+    if [[ -z "$target" ]]; then
+      echo "[ci_load_sut] ERROR: commit '${SUT_REF}' not found on ${SUT_BRANCH} of ${SUT_REPO_URL} (a commit on another branch needs its full SHA)" >&2
+      exit 1
+    fi
+  fi
+  git -C "${SUT_GIT_DIR}" checkout -q "${force[@]}" --detach "$target"
+  echo "[ci_load_sut] Checked out ${SUT_REF} (${target}) into ${SUT_GIT_DIR}"
 elif [[ -d "${SUT_GIT_DIR}/.git" ]]; then
   echo "[ci_load_sut] ${SUT_GIT_DIR} already cloned"
 else

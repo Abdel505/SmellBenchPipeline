@@ -48,4 +48,15 @@ out="$(base_run 0000000deadbeef)"
 assert_eq "1" "$(cat "$TMP/base_rc")" "unknown base commit fails the step"
 assert_eq "" "$out" "no SUT_BASE_SHA for an unknown base"
 assert_eq "" "$(base_run "")" "no base_ref → no SUT_BASE_SHA (detect uses the parent)"
+
+# SUT_REF as a short SHA (typed in the Run workflow form): found on SUT_BRANCH, with its parent.
+rm -rf "sut/$N"; : > "$ENVF"
+SUT=$N SUT_REPO="$F" SUT_REF="${MID:0:9}" SUT_BASE_REF="${C1:0:9}" GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh >/dev/null 2>&1
+assert_eq 0 "$?" "short SUT_REF + short base succeed"
+assert_eq "$MID" "$(git -C "sut/$N" rev-parse HEAD 2>/dev/null)" "short SUT_REF → HEAD is that commit"
+assert_eq "$FIRST" "$(git -C "sut/$N" rev-parse HEAD~1 2>/dev/null)" "short SUT_REF → its parent is fetched too"
+assert_contains "$(cat "$ENVF")" "SUT_BASE_SHA=$C1" "short base with short SUT_REF"
+rm -rf "sut/$N"
+SUT=$N SUT_REPO="$F" SUT_REF="abcdef123" GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh >/dev/null 2>&1
+assert_eq 1 "$?" "unknown short SUT_REF fails clearly"
 finish
