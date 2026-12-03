@@ -1,0 +1,186 @@
+== smells · Abdel505/byte-buddy · openai/gpt-oss-120b
+input    : pipeline-output/Abdel505/byte-buddy/applicability-targets.json (2 file(s))
+templates: 22/22 (F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22)
+method   : StackMapFrameHandler$Default$WithPreservedArguments$WithArgumentCopy.translateFrame(MethodVisitor,int,int,Object[],int,Object[]) (only this one)
+method: C:/Users/Pc/OneDrive - Università di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/sut/Abdel505/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/asm/Advice.java :: StackMapFrameHandler$Default$WithPreservedArguments$WithArgumentCopy.translateFrame(MethodVisitor,int,int,Object[],int,Object[])
+methods  : 1/1
+details  : pipeline-output/Abdel505/byte-buddy/smells.log
+== [1/1] Advice :: StackMapFrameHandler$Default$WithPreservedArguments$WithArgumentCopy.translateFrame(MethodVisitor,int,int,Object[],int,Object[])
+raw answer: {
+  "family_id": "F1",
+  "reasoning": "No search-like loop without early exit; loops either fill arrays or contain explicit break, e.g., the for-loop with break at line checking UNINITIALIZED_THIS",
+  "applicable": false,
+  "reason": "Loops either aggregate or have break, not matching redundant-search pattern"
+}
+F1 reasoning: No search-like loop without early exit; loops either fill arrays or contain explicit break, e.g., the for-loop with break at line checking UNINITIALIZED_THIS
+F1 Redundant computation: no (2s)
+raw answer: {
+  "family_id": "F2",
+  "reasoning": "instrumentedMethod.getParameters().size() (and instrumentedMethod.isStatic()) are invoked multiple times in the same control flow without mutation of instrumentedMethod, e.g., in the array size expression and later in the constructor check, indicating redundant computation",
+  "applicable": true,
+  "reason": "Lines with 'instrumentedMethod.getParameters().size()' appear in the Object[] allocation and in the if‑condition after the switch; 'instrumentedMethod.isStatic()' also repeats"
+}
+F2 reasoning: instrumentedMethod.getParameters().size() (and instrumentedMethod.isStatic()) are invoked multiple times in the same control flow without mutation of instrumentedMethod, e.g., in the array size expression and later in the constructor check, indicating redundant computation
+F2 Redundant computation: MATCH (2s) Lines with 'instrumentedMethod.getParameters().size()' appear in the O
+raw answer: {
+  "family_id": "F3",
+  "reasoning": "The method allocates a new Object[] (translated) on each call for frame translation but there is no memoization field, cache lookup, or reuse; the allocation is required per call (fresh mutable frame), matching a negative constraint, so the redundant‑computation smell is not present.",
+  "applicable": false,
+  "reason": "No cached field or map; new array is created each invocation and is needed as a fresh mutable frame."
+}
+F3 reasoning: The method allocates a new Object[] (translated) on each call for frame translation but there is no memoization field, cache lookup, or reuse; the allocation is required per call (fresh mutable frame), matching a negative constraint, so the redundant‑computation smell is not present.
+F3 Redundant computation: no (2s)
+raw answer: {
+  "family_id": "F4",
+  "reasoning": "The method only manipulates frame objects and arrays; it contains no String.getBytes, new String(byte[],...), String.format, or per‑iteration hex formatting patterns described in the template.",
+  "applicable": false,
+  "reason": "No encoding/decoding or String.format calls detected (e.g., lines 31‑38, 44‑50 only handle Object[] and TypeDescription without charset usage)"
+}
+F4 reasoning: The method only manipulates frame objects and arrays; it contains no String.getBytes, new String(byte[],...), String.format, or per‑iteration hex formatting patterns described in the template.
+F4 Redundant per-call encod: no (3s)
+raw answer: {
+  "family_id": "F5",
+  "reasoning": "The method deals with Object[] frames, uses System.arraycopy and simple loops; there is no boxed numeric type (Integer, Long, etc.) field, no numeric container, no per‑element boxing/unboxing, and no hot numeric loop. Therefore the pattern is absent.",
+  "applicable": false,
+  "reason": "No BOXED_T field or numeric container usage (e.g., lines creating Object[] translated and copying via System.arraycopy)."
+}
+F5 reasoning: The method deals with Object[] frames, uses System.arraycopy and simple loops; there is no boxed numeric type (Integer, Long, etc.) field, no numeric container, no per‑element boxing/unboxing, and no hot numeric loop. Therefore the pattern is absent.
+F5 Inefficient data structu: no (1s)
+raw answer: {
+  "family_id": "F6",
+  "reasoning": "The method processes ASM frames with a simple for-loop over local variables and uses System.arraycopy for bulk copy; it contains no nested X/Y loops nor per-pixel get/set API calls (e.g., getPixel, setPixel, getRGB, setRGB). Therefore the per-element image access smell is not present.",
+  "applicable": false,
+  "reason": "No image/Raster per-pixel API usage or nested loops over width/height"
+}
+F6 reasoning: The method processes ASM frames with a simple for-loop over local variables and uses System.arraycopy for bulk copy; it contains no nested X/Y loops nor per-pixel get/set API calls (e.g., getPixel, setPixel, getRGB, setRGB). Therefore the per-element image access smell is not present.
+F6 Inefficient or bad API u: no (2s)
+raw answer: {
+  "family_id": "F7",
+  "reasoning": "The method translateFrame manipulates ASM frames (e.g., switch on Opcodes.F_* and uses System.arraycopy) and contains no ImageIO.read, BufferedImage, ColorSpace, raster copy, or per‑pixel loops, thus none of the A‑E subpatterns are present.",
+  "applicable": false,
+  "reason": "No image‑processing code; only frame handling logic (e.g., 'switch (type) { case Opcodes.F_FULL: ... System.arraycopy(...); }')"
+}
+F7 reasoning: The method translateFrame manipulates ASM frames (e.g., switch on Opcodes.F_* and uses System.arraycopy) and contains no ImageIO.read, BufferedImage, ColorSpace, raster copy, or per‑pixel loops, thus none of the A‑E subpatterns are present.
+F7 Inefficient or bad API u: no (1s)
+raw answer: {
+  "family_id": "F8",
+  "reasoning": "The method translateFrame only manipulates frame data and arrays; it contains no InputStream/OutputStream, decoding/encoding, or copy operations matching patterns A, B, or C.",
+  "applicable": false,
+  "reason": "No I/O usage or decode‑encode pattern present in the method"
+}
+F8 reasoning: The method translateFrame only manipulates frame data and arrays; it contains no InputStream/OutputStream, decoding/encoding, or copy operations matching patterns A, B, or C.
+F8 Improper I/O usage: no (0s)
+raw answer: {
+  "family_id": "F9",
+  "reasoning": "The method contains no synchronized block, no shared mutable field read/write, no cache or count variables, and no lazy initialization pattern; thus none of the smell signals A–D are present.",
+  "applicable": false,
+  "reason": "No synchronized(…) or field/cache manipulation found (e.g., lines with 'synchronized' or shared field accesses are absent)"
+}
+F9 reasoning: The method contains no synchronized block, no shared mutable field read/write, no cache or count variables, and no lazy initialization pattern; thus none of the smell signals A–D are present.
+F9 Thread-safety violations: no (0s)
+raw answer: {
+  "family_id": "F10",
+  "reasoning": "The method only manipulates Object arrays and calls MethodVisitor.visitFrame; there is no InputStream/OutputStream read/write, no per-byte or positional I/O loops.",
+  "applicable": false,
+  "reason": "No per-iteration read() or pread calls; only array copy and visitor calls"
+}
+F10 reasoning: The method only manipulates Object arrays and calls MethodVisitor.visitFrame; there is no InputStream/OutputStream read/write, no per-byte or positional I/O loops.
+F10 Improper I/O usage; Inef: no (1s)
+raw answer: {
+  "family_id": "F11",
+  "reasoning": "The method only constructs an Object[] and uses System.arraycopy; it contains no logging calls (e.g., LOGGER.debug/info) or Preconditions.check... calls with eager message construction, so the smell pattern is absent.",
+  "applicable": false,
+  "reason": "No LOGGER or Preconditions usage; only array manipulation"
+}
+F11 reasoning: The method only constructs an Object[] and uses System.arraycopy; it contains no logging calls (e.g., LOGGER.debug/info) or Preconditions.check... calls with eager message construction, so the smell pattern is absent.
+F11 Redundant computation du: no (1s)
+raw answer: {
+  "family_id": "F12",
+  "reasoning": "The method only manipulates ASM frame data and uses System.arraycopy; there is no constructor or method call performing a size‑expanding transformation with a missing or low cap parameter.",
+  "applicable": false,
+  "reason": "No EXPAND_OP (e.g., automaton determinize, graph builder) present in the code"
+}
+F12 reasoning: The method only manipulates ASM frame data and uses System.arraycopy; there is no constructor or method call performing a size‑expanding transformation with a missing or low cap parameter.
+F12 Inefficient algorithms/d: no (0s)
+raw answer: {
+  "family_id": "F13",
+  "reasoning": "Method only creates an Object array and copies data; no collection is populated then scanned with Collections.max, nor any '%' modulo by power-of-two.",
+  "applicable": false,
+  "reason": "No Collections.max or power-of-two modulo found in the method"
+}
+F13 reasoning: Method only creates an Object array and copies data; no collection is populated then scanned with Collections.max, nor any '%' modulo by power-of-two.
+F13 Inefficient data structu: no (0s)
+raw answer: {
+  "family_id": "F14",
+  "reasoning": "The method translateFrame contains a switch and array handling (e.g., \"Object[] translated = new Object[...];\", \"for (TypeDescription typeDescription : instrumentedMethod.getParameters().asTypeList().asErasures()) { ... }\") but no nested image/grid loops, no per-iteration color conversion calls (toRGB), no LUT construction, and no rasterization context, so the F14 pattern is absent.",
+  "applicable": false,
+  "reason": "No rasterization loops or expensive color conversion per iteration present"
+}
+F14 reasoning: The method translateFrame contains a switch and array handling (e.g., "Object[] translated = new Object[...];", "for (TypeDescription typeDescription : instrumentedMethod.getParameters().asTypeList().asErasures()) { ... }") but no nested image/grid loops, no per-iteration color conversion calls (toRGB), no LUT construction, and no rasterization context, so the F14 pattern is absent.
+F14 Redundant repeated evalu: no (1s)
+raw answer: {
+  "family_id": "F15",
+  "reasoning": "The method only performs a tiny linear scan over a short-lived localVariable array to detect UNINITIALIZED_THIS (for loop variableIndex), which is per‑call data and not a long‑lived source; thus it does not match the hot‑path collection scan pattern and falls under the negative constraint of small per‑call data.",
+  "applicable": false,
+  "reason": "Loop over localVariable (lines with 'for (int variableIndex = 0; variableIndex < localVariableLength; variableIndex++)') scans a small per-call array, not a reusable large source"
+}
+F15 reasoning: The method only performs a tiny linear scan over a short-lived localVariable array to detect UNINITIALIZED_THIS (for loop variableIndex), which is per‑call data and not a long‑lived source; thus it does not match the hot‑path collection scan pattern and falls under the negative constraint of small per‑call data.
+F15 Inefficient algorithms a: no (2s)
+raw answer: {
+  "family_id": "F16",
+  "reasoning": "The method translateFrame deals with ASM frame handling, array copying, and uses Object[] and System.arraycopy; it contains no CharSequence-to-String conversion, no new StringReader, no readLines call, nor any I/O-style eager list materialization.",
+  "applicable": false,
+  "reason": "No StringReader or readLines pattern found in the method"
+}
+F16 reasoning: The method translateFrame deals with ASM frame handling, array copying, and uses Object[] and System.arraycopy; it contains no CharSequence-to-String conversion, no new StringReader, no readLines call, nor any I/O-style eager list materialization.
+F16 Improper I/O usage, Inef: no (1s)
+raw answer: {
+  "family_id": "F17",
+  "reasoning": "The method translateFrame only manipulates ASM frame data (arrays, integers, methodVisitor) and contains no InputStream, OutputStream, Reader, Writer, Buffered* streams, Files I/O, or related buffering constructs.",
+  "applicable": false,
+  "reason": "No I/O or buffering code present in the method"
+}
+F17 reasoning: The method translateFrame only manipulates ASM frame data (arrays, integers, methodVisitor) and contains no InputStream, OutputStream, Reader, Writer, Buffered* streams, Files I/O, or related buffering constructs.
+F17 Improper I/O usage: inco: no (1s)
+raw answer: {
+  "family_id": "F18",
+  "reasoning": "The method translateFrame contains no reflective lookups such as Class.forName, getMethod, getField, etc.; it only manipulates arrays and opcode constants, so the redundant reflection pattern is absent.",
+  "applicable": false,
+  "reason": "No reflective lookup statements found in the method body"
+}
+F18 reasoning: The method translateFrame contains no reflective lookups such as Class.forName, getMethod, getField, etc.; it only manipulates arrays and opcode constants, so the redundant reflection pattern is absent.
+F18 Redundant computation: r: no (1s)
+raw answer: {
+  "family_id": "F19",
+  "reasoning": "The method only allocates primitive arrays and copies data; no creation of expensive helpers like Pattern.compile, DateTimeFormatter, SimpleDateFormat, MessageDigest, etc. found.",
+  "applicable": false,
+  "reason": "No expensive helper objects are instantiated in the method body"
+}
+F19 reasoning: The method only allocates primitive arrays and copies data; no creation of expensive helpers like Pattern.compile, DateTimeFormatter, SimpleDateFormat, MessageDigest, etc. found.
+F19 Inefficient or bad API u: no (1s)
+raw answer: {
+  "family_id": "F20",
+  "reasoning": "The method creates an array with a known size (Object[] translated = new Object[...]) and does not instantiate a collection via a no-argument constructor such as new ArrayList<>(); therefore the pattern of growing a default-capacity collection is absent.",
+  "applicable": false,
+  "reason": "No default-capacity collection creation followed by a loop adding elements"
+}
+F20 reasoning: The method creates an array with a known size (Object[] translated = new Object[...]) and does not instantiate a collection via a no-argument constructor such as new ArrayList<>(); therefore the pattern of growing a default-capacity collection is absent.
+F20 Inefficient data structu: no (1s)
+raw answer: {
+  "family_id": "F21",
+  "reasoning": "The method contains a switch with a default case that throws IllegalArgumentException, but there is no try/catch where an exception is caught and used for normal control flow.",
+  "applicable": false,
+  "reason": "No try/catch handling expected outcomes; only a throw in default branch."
+}
+F21 reasoning: The method contains a switch with a default case that throws IllegalArgumentException, but there is no try/catch where an exception is caught and used for normal control flow.
+F21 Inefficient or bad API u: no (0s)
+raw answer: {
+  "family_id": "F22",
+  "reasoning": "The method translateFrame constructs arrays and uses System.arraycopy, but contains no java.util.stream creation (no .stream(), Arrays.stream(), or Stream.of) nor any stream pipeline.",
+  "applicable": false,
+  "reason": "No stream pipeline detected in the method (no .stream() or Stream.of usage)."
+}
+F22 reasoning: The method translateFrame constructs arrays and uses System.arraycopy, but contains no java.util.stream creation (no .stream(), Arrays.stream(), or Stream.of) nor any stream pipeline.
+F22 Inefficient or bad API u: no (0s)
+smelly: F2
+OK Done in 2m 19s — 1 smelly · 0 clean · 0 failed (1 method(s) × 22 template(s))

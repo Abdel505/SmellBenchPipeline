@@ -1,0 +1,10 @@
+[ERROR] COMPILATION ERROR : 
+[ERROR] net/bytebuddy/asm/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.java:[32,55] no suitable constructor found for Latent(net.bytebuddy.description.type.TypeDescription.Latent,java.lang.String,net.bytebuddy.description.type.TypeDescription.Generic[],net.bytebuddy.description.type.TypeDescription.Generic,net.bytebuddy.description.method.MethodDescription.Token[],int)
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.10.1:compile (default-compile) on project byte-buddy-benchmark: Compilation failure
+[ERROR] net/bytebuddy/asm/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.java:[32,55] no suitable constructor found for Latent(net.bytebuddy.description.type.TypeDescription.Latent,java.lang.String,net.bytebuddy.description.type.TypeDescription.Generic[],net.bytebuddy.description.type.TypeDescription.Generic,net.bytebuddy.description.method.MethodDescription.Token[],int)
+[ERROR]     constructor net.bytebuddy.description.method.MethodDescription.Latent.Latent(net.bytebuddy.description.type.TypeDescription,net.bytebuddy.description.method.MethodDescription.Token) is not applicable
+[ERROR]       (actual and formal argument lists differ in length)
+[ERROR]     constructor net.bytebuddy.description.method.MethodDescription.Latent.Latent(net.bytebuddy.description.type.TypeDescription,java.lang.String,int,java.util.List<? extends net.bytebuddy.description.type.TypeVariableToken>,net.bytebuddy.description.type.TypeDescription.Generic,java.util.List<? extends net.bytebuddy.description.method.ParameterDescription.Token>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription.Generic>,java.util.List<? extends net.bytebuddy.description.annotation.AnnotationDescription>,net.bytebuddy.description.annotation.AnnotationValue<?,?>,net.bytebuddy.description.type.TypeDescription.Generic) is not applicable
+[ERROR]       (actual and formal argument lists differ in length)
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :byte-buddy-benchmark

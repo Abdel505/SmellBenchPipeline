@@ -1,0 +1,14 @@
+[
+  {
+    "benchmark": "net.bytebuddy.asm.AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.benchmarkTranslateFrame",
+    "unit": "ops/s",
+    "n_prev": 2,
+    "n_curr": 2,
+    "mean_prev": 2141479.7797245868,
+    "mean_curr": 5733721.169913362,
+    "delta_pct": 167.7457533897784,
+    "p_value": null,
+    "verdict": "INSUFFICIENT_DATA",
+    "note": "missing or too few rawData samples; cannot bootstrap"
+  }
+]

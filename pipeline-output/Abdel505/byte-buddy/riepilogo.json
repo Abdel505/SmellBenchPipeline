@@ -44,23 +44,35 @@
     "sut": "Abdel505/byte-buddy",
     "sut_commit": "2901502f7",
     "model": "gpt-4.1-mini",
-    "status": "SUCCESS",
-    "fix_rounds": 2,
+    "status": "FAILED",
+    "fix_rounds": 5,
     "checks": [
       {
         "round": 0,
-        "result": "compile"
+        "result": "jmh-run"
       },
       {
         "round": 1,
-        "result": "compile"
+        "result": "jmh-run"
       },
       {
         "round": 2,
-        "result": "pass"
+        "result": "compile"
+      },
+      {
+        "round": 3,
+        "result": "compile"
+      },
+      {
+        "round": 4,
+        "result": "jmh-run"
+      },
+      {
+        "round": 5,
+        "result": "jmh-run"
       }
     ],
     "logs": "pipeline-output/Abdel505/byte-buddy/generation-logs/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b",
-    "finished_at": "2026-12-01T17:23:21"
+    "finished_at": "2026-12-02T15:21:03"
   }
 ]

@@ -1,0 +1,9 @@
+Comparing 172e0f471 -> working tree (path prefix: 'byte-buddy-dep/src/main/java/')
+[ast-generator] duplicate id net/bytebuddy/asm/Advice$WithCustomMapping.with(Factory) -- only the first is compared
+[ast-generator] duplicate id net/bytebuddy/asm/Advice$WithCustomMapping.with(Factory) -- only the first is compared
+Written 2 lines to C:\Users\Pc\OneDrive - Università di Salerno\Desktop\Filter_project\EvoBench_3\SmellBenchPipeline\pipeline-output\Abdel505\byte-buddy\modified_methods.txt
+Written 0 lines to C:\Users\Pc\OneDrive - Università di Salerno\Desktop\Filter_project\EvoBench_3\SmellBenchPipeline\pipeline-output\Abdel505\byte-buddy\added_methods.txt
+Written 0 lines to C:\Users\Pc\OneDrive - Università di Salerno\Desktop\Filter_project\EvoBench_3\SmellBenchPipeline\pipeline-output\Abdel505\byte-buddy\deleted_methods.txt
+Modified methods: 2
+Added methods: 0
+Deleted methods: 0

@@ -1,0 +1,23 @@
+[ERROR] COMPILATION ERROR : 
+[ERROR] /C:/Users/Pc/OneDrive - Università di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/sut/Abdel505/byte-buddy/byte-buddy-benchmark/src/main/java/net/bytebuddy/asm/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.java:[32,55] no suitable constructor found for Latent(net.bytebuddy.description.type.TypeDescription.Latent,java.lang.String,net.bytebuddy.description.type.TypeDescription.Generic[],net.bytebuddy.description.type.TypeDescription.Generic,net.bytebuddy.description.method.MethodDescription.Token[],int)
+    constructor net.bytebuddy.description.method.MethodDescription.Latent.Latent(net.bytebuddy.description.type.TypeDescription,net.bytebuddy.description.method.MethodDescription.Token) is not applicable
+      (actual and formal argument lists differ in length)
+    constructor net.bytebuddy.description.method.MethodDescription.Latent.Latent(net.bytebuddy.description.type.TypeDescription,java.lang.String,int,java.util.List<? extends net.bytebuddy.description.type.TypeVariableToken>,net.bytebuddy.description.type.TypeDescription.Generic,java.util.List<? extends net.bytebuddy.description.method.ParameterDescription.Token>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription.Generic>,java.util.List<? extends net.bytebuddy.description.annotation.AnnotationDescription>,net.bytebuddy.description.annotation.AnnotationValue<?,?>,net.bytebuddy.description.type.TypeDescription.Generic) is not applicable
+      (actual and formal argument lists differ in length)
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.10.1:compile (default-compile) on project byte-buddy-benchmark: Compilation failure
+[ERROR] /C:/Users/Pc/OneDrive - Università di Salerno/Desktop/Filter_project/EvoBench_3/SmellBenchPipeline/sut/Abdel505/byte-buddy/byte-buddy-benchmark/src/main/java/net/bytebuddy/asm/AdviceBenchmark_StackMapFrameHandler_Default_WithPreservedArguments_6380e28b.java:[32,55] no suitable constructor found for Latent(net.bytebuddy.description.type.TypeDescription.Latent,java.lang.String,net.bytebuddy.description.type.TypeDescription.Generic[],net.bytebuddy.description.type.TypeDescription.Generic,net.bytebuddy.description.method.MethodDescription.Token[],int)
+[ERROR]     constructor net.bytebuddy.description.method.MethodDescription.Latent.Latent(net.bytebuddy.description.type.TypeDescription,net.bytebuddy.description.method.MethodDescription.Token) is not applicable
+[ERROR]       (actual and formal argument lists differ in length)
+[ERROR]     constructor net.bytebuddy.description.method.MethodDescription.Latent.Latent(net.bytebuddy.description.type.TypeDescription,java.lang.String,int,java.util.List<? extends net.bytebuddy.description.type.TypeVariableToken>,net.bytebuddy.description.type.TypeDescription.Generic,java.util.List<? extends net.bytebuddy.description.method.ParameterDescription.Token>,java.util.List<? extends net.bytebuddy.description.type.TypeDescription.Generic>,java.util.List<? extends net.bytebuddy.description.annotation.AnnotationDescription>,net.bytebuddy.description.annotation.AnnotationValue<?,?>,net.bytebuddy.description.type.TypeDescription.Generic) is not applicable
+[ERROR]       (actual and formal argument lists differ in length)
+[ERROR] 
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+[ERROR] 
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :byte-buddy-benchmark

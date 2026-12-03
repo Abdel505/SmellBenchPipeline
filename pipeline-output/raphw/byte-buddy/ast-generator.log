@@ -1,0 +1,7 @@
+Comparing HEAD^ -> working tree (path prefix: 'byte-buddy-dep/src/main/java/')
+Written 1 lines to C:\Users\Pc\OneDrive - Università di Salerno\Desktop\Filter_project\EvoBench_3\SmellBenchPipeline\pipeline-output\raphw\byte-buddy\modified_methods.txt
+Written 0 lines to C:\Users\Pc\OneDrive - Università di Salerno\Desktop\Filter_project\EvoBench_3\SmellBenchPipeline\pipeline-output\raphw\byte-buddy\added_methods.txt
+Written 0 lines to C:\Users\Pc\OneDrive - Università di Salerno\Desktop\Filter_project\EvoBench_3\SmellBenchPipeline\pipeline-output\raphw\byte-buddy\deleted_methods.txt
+Modified methods: 1
+Added methods: 0
+Deleted methods: 0
