@@ -29,6 +29,21 @@ on:
         description: "Old commit to compare with (SHA, branch or tag; empty = the parent of the analysed commit)"
         type: string
         default: ''
+      run_amber:
+        description: "Run JMH with the AMBER server (1) or plain JMH (0)"
+        type: choice
+        options: ['0', '1']
+        default: '0'
+      amber_model:
+        description: "AMBER model (with run_amber=1)"
+        type: choice
+        options: [oscnn, fcn, rocket]
+        default: oscnn
+      config_override:
+        description: "1 = accept new JMH settings as the baseline (needed once after switching run_amber)"
+        type: choice
+        options: ['0', '1']
+        default: '0'
   # Option A (UPDATE_4 task 1): the SUT's own repo (a fork) calls this workflow on each push.
   # Caller, saved in the fork as .github/workflows/smellbench.yml:
   #
@@ -91,6 +106,18 @@ on:
         description: "Old commit to compare with (SHA, branch or tag; empty = the parent of sut_ref)"
         type: string
         default: ''
+      run_amber:
+        description: "'1' = run JMH with the AMBER server, '0' = plain JMH"
+        type: string
+        default: '0'
+      amber_model:
+        description: "AMBER model: oscnn, fcn or rocket (with run_amber '1')"
+        type: string
+        default: oscnn
+      config_override:
+        description: "'1' = accept new JMH settings as the baseline (needed once after switching run_amber)"
+        type: string
+        default: '0'
 
 # One pipeline run per branch and SUT at a time (both jobs write data/<sut>/ and push).
 concurrency:
@@ -232,6 +259,57 @@ jobs:
           java-version: '21'
           cache: maven
 
+      # --- AMBER server (only with run_amber '1') ---
+      # Downloaded from the original repo (public, no fork needed). It runs in its own
+      # Python 3.9 venv, like its Dockerfile; the Python 3.12 set up below stays the default.
+      - name: Checkout AMBER
+        if: inputs.run_amber == '1'
+        uses: actions/checkout@v4
+        with:
+          repository: AntonioTrovato/AMBER
+          path: amber
+
+      # Bug in AMBER's jpt_service/setup.py: the OSCNN and Rocket models are loaded, but the
+      # FCN model is stored under all three names, so /predict/oscnn and /predict/rocket
+      # silently use FCN. Fixed here, before the server starts; fails if the lines changed.
+      - name: Fix AMBER model selection (setup.py)
+        if: inputs.run_amber == '1'
+        working-directory: amber/jpt_service
+        run: |
+          sed -i -e 's/models\["OSCNN"\] = fcn_mdl/models["OSCNN"] = oscnn_mdl/' \
+                 -e 's/models\["Rocket"\] = fcn_mdl/models["Rocket"] = rkt_mdl/' setup.py
+          grep -q 'models\["OSCNN"\] = oscnn_mdl' setup.py && grep -q 'models\["Rocket"\] = rkt_mdl' setup.py \
+            || { echo "::error::AMBER setup.py changed upstream — check the model fix"; exit 1; }
+          grep -n 'models\["' setup.py
+
+      - name: Set up Python 3.9 for AMBER
+        if: inputs.run_amber == '1'
+        id: amberpy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+          cache: pip
+          cache-dependency-path: amber/jpt_service/requirements.txt
+
+      # CPU wheels for torch: the default Linux wheel pulls ~2 GB of CUDA libraries.
+      - name: Install AMBER
+        if: inputs.run_amber == '1'
+        run: |
+          "${{ steps.amberpy.outputs.python-path }}" -m venv "$RUNNER_TEMP/amber-venv"
+          "$RUNNER_TEMP/amber-venv/bin/pip" install -q --extra-index-url https://download.pytorch.org/whl/cpu \
+            -r amber/jpt_service/requirements.txt
+
+      - name: Start AMBER server
+        if: inputs.run_amber == '1'
+        working-directory: amber/jpt_service
+        run: |
+          nohup "$RUNNER_TEMP/amber-venv/bin/python" service.py > "$RUNNER_TEMP/amber.log" 2>&1 &
+          for i in $(seq 1 90); do
+            curl -sf http://localhost:5001/ >/dev/null && { echo "AMBER server is up (after ${i}x2s)"; exit 0; }
+            sleep 2
+          done
+          echo "::error::AMBER server did not start within 3 minutes"; tail -n 50 "$RUNNER_TEMP/amber.log"; exit 1
+
       # config_guard / bootstrap / dashboard helpers use only the standard library.
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -262,19 +340,31 @@ jobs:
           fi
           log_info "microbenchmarks of the changed methods (${N_CHANGED} changed · ${N_SMELLY} smelly):"
           while IFS= read -r b; do log_info "  $b"; done <<< "$BENCHES"
+          # AMBER mode fixes warmup/measurement itself; run-benchmarks.sh refuses these if set.
+          if [[ "$RUN_AMBER" == 1 ]]; then
+            unset JMH_WARMUP_ITER JMH_WARMUP_TIME JMH_MEASURE_ITER JMH_MEASURE_TIME
+            log_info "mode: AMBER (model ${AMBER_MODEL})"
+          fi
           # Same "A|B" filter format run-benchmarks.sh builds from the matrix (its config
           # guard splits it on "|").
           bash scripts/run-benchmarks.sh "$(paste -sd'|' <<< "$BENCHES")"
         env:
-          RUN_AMBER: "0"
+          RUN_AMBER: ${{ inputs.run_amber == '1' && '1' || '0' }}
+          AMBER_MODEL: ${{ inputs.amber_model || 'oscnn' }}
           # Must match the stored baseline in best-result.json, or benchmarks are skipped
-          # as CONFIG_MISMATCH (set CONFIG_OVERRIDE: "1" once to rebaseline).
+          # as CONFIG_MISMATCH. CONFIG_OVERRIDE '1' accepts the new settings once (rebaseline),
+          # e.g. after switching between plain JMH and AMBER.
+          CONFIG_OVERRIDE: ${{ inputs.config_override == '1' && '1' || '0' }}
           JMH_FORKS: "3"
           JMH_MEASURE_ITER: "3"
           JMH_WARMUP_ITER: "3"
           JMH_WARMUP_TIME: "1s"
           JMH_MEASURE_TIME: "1s"
           AMBER_TIMEOUT: "1m"
+
+      - name: AMBER server log
+        if: always() && inputs.run_amber == '1'
+        run: tail -n 40 "$RUNNER_TEMP/amber.log" 2>/dev/null || echo "no AMBER log"
 
       - name: Commit and push results
         if: env.SUT_REPO == ''
