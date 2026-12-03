@@ -220,6 +220,15 @@ if _list_templates or _list_methods:
 max_methods   = _env_limit("MAX_METHODS")
 max_templates = _env_limit("MAX_TEMPLATES")
 
+# No changed methods (e.g. a commit without Java changes): nothing to ask the LLM,
+# so no API key is needed. Write empty results for the filter and stop.
+_targets_raw = json.loads(Path(TARGET_JSON_PATH).read_text(encoding="utf-8")) if Path(TARGET_JSON_PATH).is_file() else None
+if _targets_raw == {}:
+    Path(OUTPUT_JSON_PATH).parent.mkdir(parents=True, exist_ok=True)
+    Path(OUTPUT_JSON_PATH).write_text("[]", encoding="utf-8")
+    log_ok(f"no changed methods — wrote empty results to {rel(OUTPUT_JSON_PATH)} (no LLM call)")
+    sys.exit(0)
+
 # Validate required environment variables
 for _required in ("LLM_API_KEY", "LLM_ENDPOINT"):
     if not os.environ.get(_required):
