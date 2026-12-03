@@ -106,12 +106,17 @@ bench_file_for() {
     echo "$(bench_dir_for "$java_file")/${class_name}Benchmark_${method_safe}.java"
 }
 
-# Look up benchmark_class from matrix; prints nothing if not found
+# Look up benchmark_class from matrix; prints nothing if not found.
+# matrix_rows (lib/bench_naming.sh) matches on the package path + method id, so a row
+# written on another machine (local Windows run vs CI) is found too.
 lookup_matrix() {
     local java_file="$1"
     local method="$2"
-    grep -F "${java_file}|${method}|" "$MATRIX" | cut -d'|' -f3 || true
+    matrix_rows "$MATRIX" "$java_file" "$method" | cut -d'|' -f3 | tr -d ' \r' || true
 }
+
+# in_matrix <java_file> <method id> — true if the method already has a row.
+in_matrix() { [[ -n "$(matrix_rows "$MATRIX" "$1" "$2")" ]]; }
 
 # ---------------------------------------------------------------------------
 # CRUD handlers
@@ -122,7 +127,7 @@ handle_added() {
     local method="$2"
 
     # Idempotency: if already in matrix treat as modified
-    if grep -qF "${java_file}|${method}|" "$MATRIX"; then
+    if in_matrix "$java_file" "$method"; then
         log_warn "already in the matrix — handled as MODIFIED"
         handle_modified "$java_file" "$method"
         return
@@ -185,7 +190,7 @@ handle_deleted() {
     fi
 
     # Remove matrix row
-    grep -vF "${java_file}|${method}|" "$MATRIX" > "${MATRIX}.tmp" || true
+    matrix_rows "$MATRIX" "$java_file" "$method" --others > "${MATRIX}.tmp"
     mv "${MATRIX}.tmp" "$MATRIX"
     N_DELETED=$((N_DELETED + 1))
     log_info "matrix row removed: ${old_bench_class}"
@@ -280,7 +285,7 @@ if [[ -f "$SMELLY_FILE" && -s "$SMELLY_FILE" ]]; then
         fi
 
         N_DONE=$((N_DONE + 1))
-        if grep -qF "${java_file}|${method}|" "$MATRIX" 2>/dev/null; then
+        if in_matrix "$java_file" "$method"; then
             log_head "[${N_DONE}/${N_SMELLY}] MODIFIED  $(basename "$java_file" .java) :: ${method}"
             handle_modified "$java_file" "$method" || ERRORS=$((ERRORS + 1))
         else

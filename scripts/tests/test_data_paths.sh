@@ -54,4 +54,26 @@ out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh --changed 2>&1)"; rc=$?
 assert_eq 1 "$rc" "--changed with no changed method → exit 1"
 assert_eq "" "$out" "--changed with no changed method → no output"
 
+# --- Matrix rows match across machines: a row written on Windows, the method seen in CI ---
+CI_FOO="/home/runner/work/sut/${NAME}/core/src/main/java/org/example/Foo.java"
+out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh "$CI_FOO" 'run(int)' 2>&1)"
+assert_eq "FooBenchmark_run_int" "$out" "lookup: CI path finds the row written on Windows"
+
+# matrix: the method already has a microbenchmark (Windows row) → MODIFIED, kept, nothing generated.
+printf '%s\n' "${CI_FOO} | run(int) | modified" > "pipeline-output/${NAME}/smelly_methods.txt"
+: > "pipeline-output/${NAME}/deleted_methods.txt"
+before="$(cat "data/${NAME}/coverage-matrix.csv")"
+out="$(SUT=${NAME} NO_COLOR=1 bash scripts/update_coverage_matrix.sh 2>&1)"; rc=$?
+assert_eq 0 "$rc" "matrix: existing microbenchmark → no failure (nothing generated)"
+assert_contains "$out" "MODIFIED  Foo :: run(int)" "matrix: Windows row recognised in CI (MODIFIED, not ADDED)"
+assert_contains "$out" "kept: already has FooBenchmark_run_int" "matrix: the microbenchmark is kept"
+assert_eq "$before" "$(cat "data/${NAME}/coverage-matrix.csv")" "matrix: no duplicate row added"
+
+# matrix: a deleted method removes its row, whatever machine wrote it.
+: > "pipeline-output/${NAME}/smelly_methods.txt"
+printf '%s\n' 'org/example/Foo.run(int)' > "pipeline-output/${NAME}/deleted_methods.txt"
+SUT=${NAME} NO_COLOR=1 bash scripts/update_coverage_matrix.sh >/dev/null 2>&1
+assert_eq "" "$(grep -F 'run(int)' "data/${NAME}/coverage-matrix.csv")" "matrix: deleted method's Windows row removed"
+assert_eq 2 "$(grep -c . "data/${NAME}/coverage-matrix.csv")" "matrix: the other rows are kept"
+
 finish

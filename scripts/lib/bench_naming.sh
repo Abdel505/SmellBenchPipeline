@@ -118,6 +118,33 @@ sanitize_method_id() {
   echo "$safe"
 }
 
+# --- Coverage-matrix rows ------------------------------------------------------
+# A row is "<java_file>|<method id>|<benchmark class>|", where <java_file> is the absolute
+# path on the machine that wrote it: C:/Users/... on a local Windows run, /home/runner/...
+# in CI. Rows are therefore matched on the part that is the same everywhere: the path
+# below .../main/java/ ("net/x/Foo.java") plus the method id.
+
+# matrix_path_key <java_file> — that machine-independent part of a source path.
+matrix_path_key() {
+  local p="${1//\\//}"
+  [[ "$p" == */main/java/* ]] && p="${p#*/main/java/}"
+  echo "$p"
+}
+
+# matrix_rows <matrix> <java_file> <method id> [--others] — the rows of that method, or with
+# --others every other row (to remove the method). Prints nothing if the matrix is missing.
+matrix_rows() {
+  local matrix="$1" key method="$3" others="${4:-}"
+  key="$(matrix_path_key "$2")"
+  [[ -f "$matrix" ]] || return 0
+  awk -F'|' -v key="$key" -v method="$method" -v others="$others" '
+    {
+      p = $1; gsub(/\\/, "/", p); i = index(p, "/main/java/"); if (i) p = substr(p, i + 11)
+      hit = (p == key && $2 == method)
+      if ((others == "" && hit) || (others != "" && !hit)) print
+    }' "$matrix"
+}
+
 # Source root of the benchmark Maven module. Benchmarks keep their own module
 # (byte-buddy-benchmark) but are placed in the SAME PACKAGE as the production
 # class they measure, so they can reach protected and package-private types

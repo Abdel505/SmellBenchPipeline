@@ -75,7 +75,7 @@ if [[ "$1" == "--changed" ]]; then
     while IFS='|' read -r java_file method bench _ || [[ -n "$java_file" ]]; do
         bench="${bench//[[:space:]]/}"
         [[ -z "$bench" || "$java_file" != */main/java/* ]] && continue
-        key="${java_file##*/main/java/}"; key="${key%.java}|${method}"
+        key="$(matrix_path_key "$java_file")"; key="${key%.java}|${method}"
         if [[ -n "${CHANGED[$key]+x}" && -z "${SEEN[$bench]+x}" ]]; then
             SEEN["$bench"]=1; echo "$bench"; found=0
         fi
@@ -91,6 +91,7 @@ if [[ $# -ge 2 ]]; then
     # Direct: java_file + method
     JAVA_FILE="$1"
     METHOD="$2"
+    source "$(dirname "$0")/lib/bench_naming.sh"   # matrix_rows
 else
     # FQN: com.pipeline.demo.Calculator.add(int,String), also with a nested class
     # (com.pipeline.demo.Calculator$Op.apply(int)) or a constructor (...Calculator.<init>(int)).
@@ -111,9 +112,9 @@ if [[ ! -f "$MATRIX" ]]; then
     exit 1
 fi
 
-# Fixed-string match — parens/commas in the qualified identifier are literal
-# here (grep -F), not regex metacharacters, so no escaping is needed.
-RESULTS="$(grep -F "${JAVA_FILE}|${METHOD}|" "$MATRIX" | cut -d'|' -f3 | tr -d ' ' || true)"
+# matrix_rows (lib/bench_naming.sh): package path + method id, so a row written on
+# another machine (local Windows run vs CI) matches too.
+RESULTS="$(matrix_rows "$MATRIX" "$JAVA_FILE" "$METHOD" | cut -d'|' -f3 | tr -d ' \r' || true)"
 
 if [[ -z "$RESULTS" ]]; then
     log "Not found in matrix: ${JAVA_FILE} :: ${METHOD}"
