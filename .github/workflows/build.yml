@@ -257,10 +257,10 @@ jobs:
           BENCHES="$(bash scripts/lookup_benchmark.sh --changed 2>/dev/null || true)"
           if [[ -z "$BENCHES" ]]; then
             REF="${SUT_REF:-HEAD}"
-            log_ok "nothing to benchmark for ${REF:0:9} — no changed method has a benchmark (${N_CHANGED} changed · ${N_SMELLY} smelly)"
+            log_ok "no microbenchmark to run for ${REF:0:9} — no changed method has a microbenchmark (${N_CHANGED} changed · ${N_SMELLY} smelly)"
             exit 0
           fi
-          log_info "benchmarks of the changed methods (${N_CHANGED} changed · ${N_SMELLY} smelly):"
+          log_info "microbenchmarks of the changed methods (${N_CHANGED} changed · ${N_SMELLY} smelly):"
           while IFS= read -r b; do log_info "  $b"; done <<< "$BENCHES"
           # Same "A|B" filter format run-benchmarks.sh builds from the matrix (its config
           # guard splits it on "|").
