@@ -333,14 +333,20 @@ jobs:
           check "load FCN model" "from wrap_fcn import FCN; m = FCN(); m.load('models/FCN_0'); print('loaded')"
           check "load OSCNN model" "from wrap_oscnn import OSCNN; m = OSCNN(); m.load('models/OSCNN_0'); print('loaded')"
           check "load Rocket model" "from wrap_rocket import Rocket; m = Rocket(); m.load('models/Rocket_0'); print('loaded')"
+          # service.py imports TensorFlow, then torch (setup.py -> wrap_oscnn.py) in ONE process.
+          check "tensorflow then torch (AMBER's order)" "import tensorflow, torch; print(torch.Generator().seed())"
+          check "torch then tensorflow (the fix)" "import torch, tensorflow; print(torch.Generator().seed())"
           echo "== diagnosis done"
           DIAG
 
+          # service.py imports TensorFlow before torch; in one process torch then aborts
+          # ("random_device could not be read": it ends up in TensorFlow's older C++ runtime
+          # code). Importing torch first avoids it; service.py itself is run unchanged.
           docker run -d --name amber -p 5001:5001 -e PYTHONUNBUFFERED=1 \
             -v "$PWD:/service" -w /service \
             -v "$HOME/.cache/amber-pip:/root/.cache/pip" \
             python:3.9-bookworm \
-            bash -c "pip install -q --root-user-action=ignore --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt && bash _smellbench_diag.sh && exec python -u service.py"
+            bash -c "pip install -q --root-user-action=ignore --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt && bash _smellbench_diag.sh && exec python -u -c 'import torch, runpy; runpy.run_path(\"service.py\", run_name=\"__main__\")'"
           show_diag() { echo "---- AMBER diagnosis ----"; docker logs amber 2>&1 | sed -n '/^== CPU:/,/^== diagnosis done/p'; }
           for i in $(seq 1 450); do
             if curl -sf http://localhost:5001/ >/dev/null; then echo "AMBER server is up (after $((i * 2))s)"; show_diag; exit 0; fi
