@@ -59,4 +59,12 @@ assert_contains "$(cat "$ENVF")" "SUT_BASE_SHA=$C1" "short base with short SUT_R
 rm -rf "sut/$N"
 SUT=$N SUT_REPO="$F" SUT_REF="abcdef123" GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh >/dev/null 2>&1
 assert_eq 1 "$?" "unknown short SUT_REF fails clearly"
+
+# Short SUT_REF + a short base outside the first fetch window: the history is deepened
+# from the checked-out commit's FULL SHA (a short one is refused, as on GitHub).
+rm -rf "sut/$N"; : > "$ENVF"
+SUT=$N SUT_REPO="$F" SUT_REF="${HEAD6:0:9}" SUT_BASE_REF="${C1:0:9}" SUT_FETCH_DEPTH=2 GITHUB_ENV="$ENVF" \
+  bash scripts/ci_load_sut.sh >/dev/null 2>&1
+assert_eq 0 "$?" "base beyond the fetch window is found by deepening"
+assert_contains "$(cat "$ENVF")" "SUT_BASE_SHA=$C1" "deepened base exported"
 finish

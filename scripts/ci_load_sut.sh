@@ -46,7 +46,7 @@ if [[ -n "${SUT_REF:-}" ]]; then
     # in the Run workflow form). Fetch the SUT branch and deepen it until the commit and
     # its parent (detect diffs HEAD~1..HEAD) are in the clone.
     target=""
-    git -C "${SUT_GIT_DIR}" fetch -q --depth 50 origin "${SUT_BRANCH}" || true
+    git -C "${SUT_GIT_DIR}" fetch -q --depth "${SUT_FETCH_DEPTH:-50}" origin "${SUT_BRANCH}" || true
     for _ in $(seq 1 30); do
       if git -C "${SUT_GIT_DIR}" rev-parse --verify -q "${SUT_REF}~1^{commit}" >/dev/null; then
         target="$(git -C "${SUT_GIT_DIR}" rev-parse --verify "${SUT_REF}^{commit}")"
@@ -61,6 +61,7 @@ if [[ -n "${SUT_REF:-}" ]]; then
   fi
   git -C "${SUT_GIT_DIR}" checkout -q "${force[@]}" --detach "$target"
   echo "[ci_load_sut] Checked out ${SUT_REF} (${target}) into ${SUT_GIT_DIR}"
+  DEEPEN_REF="$target"   # full SHA: GitHub refuses a short one in fetch
 elif [[ -d "${SUT_GIT_DIR}/.git" ]]; then
   echo "[ci_load_sut] ${SUT_GIT_DIR} already cloned"
 else
@@ -77,10 +78,11 @@ if [[ -n "${SUT_BASE_REF:-}" ]]; then
   if git -C "${SUT_GIT_DIR}" fetch -q --depth 1 origin "${SUT_BASE_REF}" 2>/dev/null; then
     base_sha="$(git -C "${SUT_GIT_DIR}" rev-parse FETCH_HEAD)"
   else
+    # Deepen from the checked-out commit (its full SHA), or from the branch in a plain clone.
     for _ in $(seq 1 30); do
       base_sha="$(git -C "${SUT_GIT_DIR}" rev-parse --verify -q "${SUT_BASE_REF}^{commit}" || true)"
       [[ -n "$base_sha" ]] && break
-      git -C "${SUT_GIT_DIR}" fetch -q --deepen=200 origin ${SUT_REF:+"$SUT_REF"} || break
+      git -C "${SUT_GIT_DIR}" fetch -q --deepen=200 origin "${DEEPEN_REF:-${SUT_BRANCH}}" || break
     done
   fi
   if [[ -z "$base_sha" ]]; then
