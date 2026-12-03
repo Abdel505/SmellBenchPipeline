@@ -260,10 +260,10 @@ jobs:
           cache: maven
 
       # --- AMBER server (only with run_amber '1') ---
-      # Downloaded from the original repo (public, no fork needed). It runs in its own
-      # Python 3.11 venv (its Dockerfile uses 3.9, which GitHub no longer offers on current
-      # Ubuntu runners; TensorFlow 2.13 and torch 2.0.1 support 3.8–3.11). The Python 3.12
-      # set up below stays the default.
+      # Downloaded from the original repo (public, no fork needed). It runs in a Docker
+      # container from python:3.9-bookworm, the image of AMBER's own Dockerfile: its 2023
+      # native libraries (TensorFlow 2.13, torch 2.0.1) crash on the runner's newer Ubuntu
+      # ("random_device could not be read"), but run in the Debian 12 they were made for.
       - name: Checkout AMBER
         if: inputs.run_amber == '1'
         uses: actions/checkout@v4
@@ -284,33 +284,36 @@ jobs:
             || { echo "::error::AMBER setup.py changed upstream — check the model fix"; exit 1; }
           grep -n 'models\["' setup.py
 
-      - name: Set up Python 3.11 for AMBER
+      # pip downloads of the container, kept between runs (TensorFlow + torch are large).
+      - name: Cache AMBER pip downloads
         if: inputs.run_amber == '1'
-        id: amberpy
-        uses: actions/setup-python@v5
+        uses: actions/cache@v4
         with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: amber/jpt_service/requirements.txt
+          path: ~/.cache/amber-pip
+          key: amber-pip-${{ hashFiles('amber/jpt_service/requirements.txt') }}
 
-      # CPU wheels for torch: the default Linux wheel pulls ~2 GB of CUDA libraries.
-      - name: Install AMBER
-        if: inputs.run_amber == '1'
-        run: |
-          "${{ steps.amberpy.outputs.python-path }}" -m venv "$RUNNER_TEMP/amber-venv"
-          "$RUNNER_TEMP/amber-venv/bin/pip" install -q --extra-index-url https://download.pytorch.org/whl/cpu \
-            -r amber/jpt_service/requirements.txt
-
-      - name: Start AMBER server
+      # The container installs requirements.txt (CPU-only torch: the default Linux wheel
+      # pulls ~2 GB of CUDA libraries), then starts service.py on port 5001, published to
+      # the runner. The step waits until the server answers, or stops early if the
+      # container exits.
+      - name: Start AMBER server (Docker)
         if: inputs.run_amber == '1'
         working-directory: amber/jpt_service
         run: |
-          nohup "$RUNNER_TEMP/amber-venv/bin/python" service.py > "$RUNNER_TEMP/amber.log" 2>&1 &
-          for i in $(seq 1 90); do
-            curl -sf http://localhost:5001/ >/dev/null && { echo "AMBER server is up (after ${i}x2s)"; exit 0; }
+          mkdir -p ~/.cache/amber-pip
+          docker run -d --name amber -p 5001:5001 \
+            -v "$PWD:/service" -w /service \
+            -v "$HOME/.cache/amber-pip:/root/.cache/pip" \
+            python:3.9-bookworm \
+            bash -c "pip install -q --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt && exec python service.py"
+          for i in $(seq 1 450); do
+            if curl -sf http://localhost:5001/ >/dev/null; then echo "AMBER server is up (after $((i * 2))s)"; exit 0; fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' amber)" != true ]]; then
+              echo "::error::AMBER container stopped"; docker logs --tail 50 amber; exit 1
+            fi
             sleep 2
           done
-          echo "::error::AMBER server did not start within 3 minutes"; tail -n 50 "$RUNNER_TEMP/amber.log"; exit 1
+          echo "::error::AMBER server did not start within 15 minutes"; docker logs --tail 50 amber; exit 1
 
       # config_guard / bootstrap / dashboard helpers use only the standard library.
       - name: Set up Python
@@ -364,9 +367,13 @@ jobs:
           JMH_MEASURE_TIME: "1s"
           AMBER_TIMEOUT: "1m"
 
+      # Also gives the pip cache (written as root in the container) back to the runner
+      # user, so the cache step can save it at the end of the job.
       - name: AMBER server log
         if: always() && inputs.run_amber == '1'
-        run: tail -n 40 "$RUNNER_TEMP/amber.log" 2>/dev/null || echo "no AMBER log"
+        run: |
+          docker logs --tail 40 amber 2>&1 || echo "no AMBER container"
+          sudo chown -R "$(id -u):$(id -g)" ~/.cache/amber-pip 2>/dev/null || true
 
       - name: Commit and push results
         if: env.SUT_REPO == ''
