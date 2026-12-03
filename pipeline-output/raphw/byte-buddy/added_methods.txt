@@ -1,0 +1,7 @@
+net/bytebuddy/description/type/TypeDescription$AbstractBase.isAssignable(TypeDescription,TypeDescription,Set)
+net/bytebuddy/pool/TypePool$Default$GenericTypeExtractor$IncompleteToken$AbstractBase.<init>(int)
+net/bytebuddy/pool/TypePool$Default$GenericTypeExtractor$IncompleteToken$ForInnerClass.<init>(String,IncompleteToken,int)
+net/bytebuddy/pool/TypePool$Default$GenericTypeExtractor$IncompleteToken$ForTopLevelType.<init>(String,int)
+net/bytebuddy/pool/TypePool$Default$GenericTypeExtractor.<init>(GenericTypeRegistrant,int)
+net/bytebuddy/pool/TypePool$Default.doPrivileged(PrivilegedAction)
+net/bytebuddy/pool/TypePool$Default.signatureDepth()

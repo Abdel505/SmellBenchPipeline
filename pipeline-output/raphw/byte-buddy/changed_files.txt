@@ -1,1 +1,6 @@
 byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java
+byte-buddy-dep/src/main/java/net/bytebuddy/asm/Advice.java
+byte-buddy-dep/src/main/java/net/bytebuddy/build/Plugin.java
+byte-buddy-dep/src/main/java/net/bytebuddy/description/type/TypeDescription.java
+byte-buddy-dep/src/main/java/net/bytebuddy/dynamic/DynamicType.java
+byte-buddy-dep/src/main/java/net/bytebuddy/pool/TypePool.java

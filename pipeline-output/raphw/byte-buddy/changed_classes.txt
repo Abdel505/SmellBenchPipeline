@@ -1,1 +1,6 @@
 net/bytebuddy/ClassFileVersion
+net/bytebuddy/asm/Advice
+net/bytebuddy/build/Plugin
+net/bytebuddy/description/type/TypeDescription
+net/bytebuddy/dynamic/DynamicType
+net/bytebuddy/pool/TypePool
