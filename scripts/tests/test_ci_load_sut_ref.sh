@@ -29,4 +29,23 @@ assert_contains "$out" "@ $MID" "log names the commit"
 : > "$ENVF"
 SUT=$N SUT_REPO=someone/fork GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh >/dev/null 2>&1
 assert_contains "$(cat "$ENVF")" "SUT_REPO_URL=https://github.com/someone/fork" "owner/repo → GitHub URL"
+
+# SUT_BASE_REF (= compare <new> <old>): an older commit than the parent is fetched too.
+for i in 4 5 6; do echo "$i" > "$F/f.txt"; git -C "$F" add -A; git -C "$F" -c user.name=t -c user.email=t@t commit -qm "c$i"; done
+HEAD6="$(git -C "$F" rev-parse HEAD)"; C1="$FIRST"
+git -C "$F" branch old-line "$C1"
+base_run() {   # <base ref> — fresh clone of HEAD6 with that base; prints the exported SUT_BASE_SHA
+  rm -rf "sut/$N"; : > "$ENVF"
+  SUT=$N SUT_REPO="$F" SUT_REF="$HEAD6" SUT_BASE_REF="$1" GITHUB_ENV="$ENVF" bash scripts/ci_load_sut.sh >/dev/null 2>&1
+  echo $? > "$TMP/base_rc"   # $(base_run …) is a subshell: pass the exit code through a file
+  sed -n 's/^SUT_BASE_SHA=//p' "$ENVF"
+}
+assert_eq "$C1" "$(base_run "$C1")" "base by full SHA → SUT_BASE_SHA"
+assert_eq "$C1" "$(git -C "sut/$N" rev-parse --verify -q "$C1^{commit}")" "base commit is in the clone (detect can diff it)"
+assert_eq "$C1" "$(base_run "${C1:0:9}")" "base by short SHA (history deepened until found)"
+assert_eq "$C1" "$(base_run old-line)" "base by branch name"
+out="$(base_run 0000000deadbeef)"
+assert_eq "1" "$(cat "$TMP/base_rc")" "unknown base commit fails the step"
+assert_eq "" "$out" "no SUT_BASE_SHA for an unknown base"
+assert_eq "" "$(base_run "")" "no base_ref → no SUT_BASE_SHA (detect uses the parent)"
 finish

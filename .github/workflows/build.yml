@@ -25,6 +25,10 @@ on:
         description: "Smell templates to check per method: all, or the first N"
         type: string
         default: '2'
+      base_ref:
+        description: "Old commit to compare with (SHA, branch or tag; empty = the parent of the analysed commit)"
+        type: string
+        default: ''
   # Option A (UPDATE_4 task 1): the SUT's own repo (a fork) calls this workflow on each push.
   # Caller, saved in the fork as .github/workflows/smellbench.yml:
   #
@@ -43,6 +47,7 @@ on:
   #         sut: raphw/byte-buddy      # owner/repo of the SUT config (suts/raphw/byte-buddy.env)
   #         sut_repo: ${{ github.repository }}
   #         sut_ref: ${{ inputs.sut_ref || github.sha }}
+  #         base_ref: ${{ inputs.base_ref || '' }}   # optional: old commit (empty = parent)
   #       secrets: inherit
   #
   # The fork also needs: an environment "Secrets" with LLM_API_KEY, BENCH_API_KEY, BENCH_ENDPOINT,
@@ -82,6 +87,10 @@ on:
       max_templates:
         type: string
         default: '2'
+      base_ref:
+        description: "Old commit to compare with (SHA, branch or tag; empty = the parent of sut_ref)"
+        type: string
+        default: ''
 
 # One pipeline run per branch and SUT at a time (both jobs write data/<sut>/ and push).
 concurrency:
@@ -117,6 +126,8 @@ jobs:
       # Exports SUT_* to later steps and clones the SUT (depth 2: detect diffs HEAD~1..HEAD).
       - name: Load SUT config + clone SUT
         run: bash scripts/ci_load_sut.sh
+        env:
+          SUT_BASE_REF: ${{ inputs.base_ref || '' }}   # optional old commit (= compare <new> <old>)
 
       # Option A: the baseline, matrix and benchmarks live on the fork's results branch.
       - name: Restore state from the SUT fork
@@ -142,8 +153,11 @@ jobs:
       - name: Install smell-checker dependencies
         run: pip install -r smell-checker/requirements.txt
 
+      # Compares SUT_BASE_SHA..HEAD when a base_ref was given, else HEAD~1..HEAD.
       - name: Detect changed methods
-        run: bash scripts/detect_changed_methods.sh
+        run: |
+          if [[ -n "${SUT_BASE_SHA:-}" ]]; then export AST_BASE_REV="${SUT_BASE_SHA}"; fi
+          bash scripts/detect_changed_methods.sh
 
       - name: Collect applicability targets
         run: bash scripts/collect_applicability_targets.sh
