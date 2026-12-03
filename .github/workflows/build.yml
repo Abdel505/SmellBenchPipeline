@@ -261,7 +261,9 @@ jobs:
 
       # --- AMBER server (only with run_amber '1') ---
       # Downloaded from the original repo (public, no fork needed). It runs in its own
-      # Python 3.9 venv, like its Dockerfile; the Python 3.12 set up below stays the default.
+      # Python 3.11 venv (its Dockerfile uses 3.9, which GitHub no longer offers on current
+      # Ubuntu runners; TensorFlow 2.13 and torch 2.0.1 support 3.8–3.11). The Python 3.12
+      # set up below stays the default.
       - name: Checkout AMBER
         if: inputs.run_amber == '1'
         uses: actions/checkout@v4
@@ -282,12 +284,12 @@ jobs:
             || { echo "::error::AMBER setup.py changed upstream — check the model fix"; exit 1; }
           grep -n 'models\["' setup.py
 
-      - name: Set up Python 3.9 for AMBER
+      - name: Set up Python 3.11 for AMBER
         if: inputs.run_amber == '1'
         id: amberpy
         uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.11'
           cache: pip
           cache-dependency-path: amber/jpt_service/requirements.txt
 
