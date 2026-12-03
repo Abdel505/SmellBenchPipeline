@@ -29,12 +29,13 @@ assert_eq "" "$(type -t setfork)" "setfork removed (use addsut <fork-url>)"
 # compare <new> <old>: go <new>, then detect old..new, then collect. go itself is unchanged.
 assert_contains "$(go def456)" "checkout --detach def456" "go unchanged: only checks out"
 unset AST_BASE_REV
-detect()  { echo "detect AST_BASE_REV=${AST_BASE_REV:-<unset>}"; }   # stubs: record the calls
-collect() { echo "collect"; }
+# Stub: record which pipeline script runs, with the AST_BASE_REV it sees. FAIL_SCRIPT makes one fail.
+_pipe() { echo "run $2 AST_BASE_REV=${AST_BASE_REV:-<unset>}"; [[ "$2" != "${FAIL_SCRIPT:-}" ]]; }
 out="$(compare def456 abc123)"
 assert_contains "$out" "checkout --detach def456" "compare checks out the new commit"
-assert_contains "$out" "detect AST_BASE_REV=abc123" "compare detects old..new"
-assert_contains "$out" "collect" "compare then collects"
+assert_contains "$out" "run scripts/detect_changed_methods.sh AST_BASE_REV=abc123" "compare detects old..new"
+assert_contains "$out" "run scripts/collect_applicability_targets.sh" "compare then collects"
+assert_eq 1 "$(grep -c collect_applicability_targets <<< "$out")" "compare collects only once"
 compare def456 abc123 >/dev/null
 assert_eq "<unset>" "${AST_BASE_REV:-<unset>}" "AST_BASE_REV not left set in the shell"
 out="$(compare def456 2>&1)"; rc=$?
@@ -42,6 +43,24 @@ assert_eq 1 "$rc" "compare needs both commits"
 assert_contains "$out" "usage: compare <new> <old>" "compare usage"
 out="$(git() { return 1; }; compare bad abc123 2>&1)"
 assert_eq "" "$(grep -E 'detect|collect' <<< "$out")" "failed checkout: no detect/collect"
+
+# detect alone = detect + collect; a failed detect does not collect.
+out="$(detect)"
+assert_contains "$out" "run scripts/detect_changed_methods.sh AST_BASE_REV=<unset>" "detect runs detect (HEAD~1..HEAD)"
+assert_contains "$out" "run scripts/collect_applicability_targets.sh" "detect then collects"
+out="$(FAIL_SCRIPT=scripts/detect_changed_methods.sh detect)"
+assert_eq "" "$(grep collect_applicability_targets <<< "$out")" "failed detect: no collect"
+
+# smells = smells + filter; a failed check or a LIST_* mode does not filter.
+out="$(smells)"
+assert_contains "$out" "run smell-checker/smell_applicability_checker.py" "smells runs the checker"
+assert_contains "$out" "run scripts/filter_methods_2.sh" "smells then filters"
+out="$(FAIL_SCRIPT=smell-checker/smell_applicability_checker.py smells)"
+assert_eq "" "$(grep filter_methods_2 <<< "$out")" "failed smells: no filter"
+assert_eq "" "$(LIST_METHODS=1 smells | grep filter_methods_2)" "LIST_METHODS: no filter"
+assert_eq "" "$(LIST_TEMPLATES=true smells | grep filter_methods_2)" "LIST_TEMPLATES: no filter"
+assert_contains "$(METHOD='x()' smells)" "run scripts/filter_methods_2.sh" "METHOD=… smells still filters"
+unset -f _pipe; source shortcuts.env   # restore the real _pipe for the tests below
 assert_contains "$(pipehelp)" "compare <new> <old>" "pipehelp lists compare"
 
 # setmodule: a fake SUT with modules core, api, bench; the config keeps comments + custom code.
