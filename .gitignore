@@ -49,6 +49,7 @@ __pycache__/
 # No secrets: SUT loader + per-SUT configs.
 !sut.env
 !suts/*.env
+!suts/*/*.env
 test_generate.sh
 
 # Local-only test scripts (not part of the pipeline)
