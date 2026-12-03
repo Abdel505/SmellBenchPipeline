@@ -35,4 +35,23 @@ assert_eq yes "$([[ -f sut/${NAME}/other-bench/src/main/java/org/example/XBenchm
 dir="$(SUT=${NAME} bash -c 'source scripts/lib/bench_naming.sh && bench_dir_for sut/'"${NAME}"'/core/src/main/java/org/example/Foo.java')"
 assert_contains "$dir" "sut/${NAME}/other-bench/src/main/java/org/example" "bench_dir_for uses SUT_BENCH_MODULE"
 
+# --- lookup --changed: benchmarks of the methods changed in the last detect (CI job 2) ---
+mkdir -p "data/${NAME}" "pipeline-output/${NAME}"
+trap 'rm -rf "sut/${NAME}" "suts/${NAME}.env" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}" "pipeline-output/${NAME}" "${TMPF:-}"' EXIT
+# Rows written on Windows and in CI (different absolute paths); one unchanged method.
+printf '%s\n' \
+  "C:/Users/x/sut/${NAME}/core/src/main/java/org/example/Foo.java|run(int)|FooBenchmark_run_int|" \
+  "/home/runner/work/sut/${NAME}/core/src/main/java/org/example/Foo.java|Inner.go()|FooBenchmark_Inner_go|" \
+  "/home/runner/work/sut/${NAME}/core/src/main/java/org/example/Bar.java|stay()|BarBenchmark_stay|" \
+  > "data/${NAME}/coverage-matrix.csv"
+printf '%s\n' 'org/example/Foo.run(int)' > "pipeline-output/${NAME}/modified_methods.txt"
+printf '%s\n' 'org/example/Foo$Inner.go()' > "pipeline-output/${NAME}/added_methods.txt"
+out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh --changed 2>&1)"; rc=$?
+assert_eq 0 "$rc" "--changed finds benchmarks"
+assert_eq $'FooBenchmark_run_int\nFooBenchmark_Inner_go' "$out" "--changed: changed methods only, Windows and CI paths alike"
+: > "pipeline-output/${NAME}/modified_methods.txt"; : > "pipeline-output/${NAME}/added_methods.txt"
+out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh --changed 2>&1)"; rc=$?
+assert_eq 1 "$rc" "--changed with no changed method → exit 1"
+assert_eq "" "$out" "--changed with no changed method → no output"
+
 finish

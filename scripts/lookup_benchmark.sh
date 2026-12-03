@@ -1,11 +1,13 @@
 #!/bin/bash
-#: Usage: bash scripts/lookup_benchmark.sh <fqn> | <java_file> <method_id>   (shortcut: lookup)
+#: Usage: bash scripts/lookup_benchmark.sh <fqn> | <java_file> <method_id> | --changed   (shortcut: lookup)
 #: Prints the benchmark class(es) tracked in data/coverage-matrix.csv for a method.
 #: Exit 0 = found, 1 = not found.
 #:
 #: Commands:
 #:   lookup 'net.bytebuddy.dynamic.loading.ClassLoadingStrategy.opened()'
 #:   lookup <ClassLoadingStrategy.java> 'load(ClassLoader,Map)'
+#:   lookup --changed     # benchmarks of the methods changed in the last detect
+#:                        # (pipeline-output/<sut>/{added,modified}_methods.txt), one per line
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
@@ -47,8 +49,38 @@ MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >&2; }
 
 if [[ $# -eq 0 ]]; then
-    echo "Usage: $0 <fqn>  OR  $0 <java_file> <method>" >&2
+    echo "Usage: $0 <fqn>  OR  $0 <java_file> <method>  OR  $0 --changed" >&2
     exit 2
+fi
+
+# ---------------------------------------------------------------------------
+# --changed: the benchmarks of every method changed in the last detect run
+# ---------------------------------------------------------------------------
+# Used by CI to benchmark only what the analysed commit touched. Matrix rows hold the
+# source file as an absolute path (a Windows one when written locally, a Linux one in
+# CI), so rows are matched on the package path below .../main/java/ plus the method id.
+if [[ "$1" == "--changed" ]]; then
+    source "$(dirname "$0")/lib/bench_naming.sh"
+    [[ -f "$MATRIX" ]] || exit 1
+    declare -A CHANGED=()
+    for list in "${SUT_OUTPUT_DIR}/added_methods.txt" "${SUT_OUTPUT_DIR}/modified_methods.txt"; do
+        [[ -f "$list" ]] || continue
+        while IFS= read -r entry || [[ -n "$entry" ]]; do
+            entry="${entry%$'\r'}"
+            [[ -n "$entry" ]] && CHANGED["$(split_method_entry "$entry")"]=1
+        done < "$list"
+    done
+    declare -A SEEN=()
+    found=1
+    while IFS='|' read -r java_file method bench _ || [[ -n "$java_file" ]]; do
+        bench="${bench//[[:space:]]/}"
+        [[ -z "$bench" || "$java_file" != */main/java/* ]] && continue
+        key="${java_file##*/main/java/}"; key="${key%.java}|${method}"
+        if [[ -n "${CHANGED[$key]+x}" && -z "${SEEN[$bench]+x}" ]]; then
+            SEEN["$bench"]=1; echo "$bench"; found=0
+        fi
+    done < "$MATRIX"
+    exit "$found"
 fi
 
 # ---------------------------------------------------------------------------

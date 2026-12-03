@@ -244,20 +244,27 @@ jobs:
           name: pipeline-state
           path: .
 
-      # An empty matrix would make run-benchmarks.sh fall back to ALL the SUT's benchmarks.
-      - name: Run JMH benchmark (first coverage-matrix entry)
+      # Only the benchmarks of the methods this commit changed (added or modified, new or
+      # already in the matrix); unchanged methods keep their stored results. Never an empty
+      # filter: that would make run-benchmarks.sh fall back to ALL the SUT's benchmarks.
+      - name: Run JMH benchmarks (methods changed in this commit)
         run: |
-          MATRIX="data/${SUT_NAME}/coverage-matrix.csv"
-          if [[ ! -s "$MATRIX" ]]; then
-            echo "Coverage matrix is empty — nothing to benchmark."; exit 0
+          source scripts/lib/log.sh
+          OUT="pipeline-output/${SUT_NAME}"
+          count() { [[ -f "$1" ]] || { echo 0; return; }; grep -c . "$1" || true; }
+          N_CHANGED=$(( $(count "$OUT/added_methods.txt") + $(count "$OUT/modified_methods.txt") ))
+          N_SMELLY=$(count "$OUT/smelly_methods.txt")
+          BENCHES="$(bash scripts/lookup_benchmark.sh --changed 2>/dev/null || true)"
+          if [[ -z "$BENCHES" ]]; then
+            REF="${SUT_REF:-HEAD}"
+            log_ok "nothing to benchmark for ${REF:0:9} — no changed method has a benchmark (${N_CHANGED} changed · ${N_SMELLY} smelly)"
+            exit 0
           fi
-          # Run only the first matrix row's benchmark (3rd column), not all of them.
-          FIRST_BENCH="$(head -n 1 "$MATRIX" | cut -d'|' -f3 | tr -d ' \r')"
-          if [[ -z "$FIRST_BENCH" ]]; then
-            echo "First matrix row has no benchmark — nothing to run."; exit 0
-          fi
-          echo "Benchmarking only: $FIRST_BENCH"
-          bash scripts/run-benchmarks.sh "$FIRST_BENCH"
+          log_info "benchmarks of the changed methods (${N_CHANGED} changed · ${N_SMELLY} smelly):"
+          while IFS= read -r b; do log_info "  $b"; done <<< "$BENCHES"
+          # Same "A|B" filter format run-benchmarks.sh builds from the matrix (its config
+          # guard splits it on "|").
+          bash scripts/run-benchmarks.sh "$(paste -sd'|' <<< "$BENCHES")"
         env:
           RUN_AMBER: "0"
           # Must match the stored baseline in best-result.json, or benchmarks are skipped
