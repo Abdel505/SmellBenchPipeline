@@ -65,8 +65,10 @@ on:
   #         base_ref: ${{ inputs.base_ref || '' }}   # optional: old commit (empty = parent)
   #       secrets: inherit
   #
-  # The fork also needs: an environment "Secrets" with LLM_API_KEY, BENCH_API_KEY, BENCH_ENDPOINT,
-  # BENCH_MODEL, and the variables LLM_ENDPOINT, LLM_MODEL (Settings → Environments / Variables).
+  # The fork also needs a GitHub environment (default name "Secrets"; another one via the
+  # "environment" input) holding the secret LLM_API_KEY plus LLM_ENDPOINT, LLM_MODEL as secrets
+  # or variables (Settings → Environments). The smell check and the benchmark generation
+  # both use them.
   workflow_call:
     inputs:
       sut:
@@ -118,6 +120,10 @@ on:
         description: "'1' = accept new JMH settings as the baseline (needed once after switching run_amber)"
         type: string
         default: '0'
+      environment:
+        description: "GitHub environment of the calling repo that holds the API keys"
+        type: string
+        default: Secrets
 
 # One pipeline run per branch and SUT at a time (both jobs write data/<sut>/ and push).
 concurrency:
@@ -139,7 +145,7 @@ jobs:
   pipeline:
     name: Detect, Smell-check & Generate Benchmarks
     runs-on: ubuntu-latest
-    environment: Secrets
+    environment: ${{ inputs.environment || 'Secrets' }}
 
     steps:
       # Called from a SUT fork, github.repository is the fork: check out the pipeline explicitly.
@@ -195,8 +201,8 @@ jobs:
         run: python smell-checker/smell_applicability_checker.py
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_ENDPOINT: ${{ vars.LLM_ENDPOINT }}
-          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_ENDPOINT: ${{ vars.LLM_ENDPOINT || secrets.LLM_ENDPOINT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL }}
           # Push runs use the fallback ('2'); manual runs use the inputs (type 'all' for everything).
           MAX_METHODS: ${{ inputs.max_methods || '2' }}
           MAX_TEMPLATES: ${{ inputs.max_templates || '2' }}
@@ -208,9 +214,11 @@ jobs:
       - name: Update coverage matrix (generate benchmarks)
         run: bash scripts/update_coverage_matrix.sh
         env:
-          BENCH_API_KEY: ${{ secrets.BENCH_API_KEY }}
-          BENCH_ENDPOINT: ${{ secrets.BENCH_ENDPOINT }}
-          BENCH_MODEL: ${{ secrets.BENCH_MODEL }}
+          # The same LLM settings as the smell check; generate_benchmark.sh uses them for
+          # Chat2Benchmark.
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_ENDPOINT: ${{ vars.LLM_ENDPOINT || secrets.LLM_ENDPOINT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL }}
 
       # Jobs run on separate machines: hand the results to job 2.
       - name: Upload pipeline state

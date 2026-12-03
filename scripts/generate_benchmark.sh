@@ -6,7 +6,8 @@
 #: check and a short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true). Logs per method in
 #: pipeline-output/<sut>/generation-logs/<BenchClass>/, summary in pipeline-output/<sut>/riepilogo.json.
 #:
-#: Needs in .env: BENCH_API_KEY, BENCH_ENDPOINT (optional BENCH_MODEL)
+#: Needs in .env: BENCH_API_KEY, BENCH_ENDPOINT (optional BENCH_MODEL); without them it uses
+#: LLM_API_KEY, LLM_ENDPOINT, LLM_MODEL (the smell check's settings)
 #:
 #: Commands:
 #:   genbench sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/dynamic/loading/ClassLoadingStrategy.java 'opened()'
@@ -37,8 +38,13 @@ if [[ $# -ne 2 ]]; then
 fi
 
 # --- Env validation ---
-: "${BENCH_API_KEY:?BENCH_API_KEY is required}"
-: "${BENCH_ENDPOINT:?BENCH_ENDPOINT is required}"
+# Chat2Benchmark's own BENCH_* settings when set (e.g. in a local .env); otherwise the
+# smell check's LLM_* ones (same OpenAI-style API) — CI passes only LLM_*.
+BENCH_API_KEY="${BENCH_API_KEY:-${LLM_API_KEY:-}}"
+BENCH_ENDPOINT="${BENCH_ENDPOINT:-${LLM_ENDPOINT:-}}"
+BENCH_MODEL="${BENCH_MODEL:-${LLM_MODEL:-}}"
+: "${BENCH_API_KEY:?BENCH_API_KEY or LLM_API_KEY is required}"
+: "${BENCH_ENDPOINT:?BENCH_ENDPOINT or LLM_ENDPOINT is required}"
 
 # Stored benchmarks must be in the SUT before compiling (skip if the caller already pulled).
 source "${ROOT_DIR}/scripts/lib/bench_store.sh"
