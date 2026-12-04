@@ -312,32 +312,9 @@ jobs:
           # the "AMBER server log" step gives it back to the runner user for saving.
           mkdir -p ~/.cache/amber-pip && sudo chown -R 0:0 ~/.cache/amber-pip
 
-          # Diagnosis, run in the container before the server: which library crashes with
-          # "random_device could not be read"? Each check is its own Python process, so a
-          # crash (exit 134 = abort) is reported and the next check still runs.
-          cat > _smellbench_diag.sh <<'DIAG'
-          set +e
-          echo "== CPU: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
-          echo "== CPU random instructions: $(grep -o -w -E 'rdrand|rdseed' /proc/cpuinfo | sort -u | tr '\n' ' ')"
-          echo "== kernel: $(uname -r)"
-          check() {
-            echo "== check: $1"
-            python -u -c "$2" 2>&1 | grep -v -E 'cuda drivers|cpu_feature_guard|AVX2 FMA|TensorRT' | sed 's/^/   /'
-            rc=${PIPESTATUS[0]}
-            if [ "$rc" -eq 0 ]; then echo "   -> OK"; else echo "   -> FAILED (exit $rc)"; fi
-          }
-          check "os.urandom (kernel random source)" "import os; print(os.urandom(4).hex())"
-          check "tensorflow random" "import tensorflow as tf; print(tf.random.uniform([1]).numpy())"
-          check "torch random" "import torch; print(torch.Generator().seed(), torch.randn(1))"
-          check "aeon + numba import" "import aeon, numba; print(aeon.__version__, numba.__version__)"
-          check "load FCN model" "from wrap_fcn import FCN; m = FCN(); m.load('models/FCN_0'); print('loaded')"
-          check "load OSCNN model" "from wrap_oscnn import OSCNN; m = OSCNN(); m.load('models/OSCNN_0'); print('loaded')"
-          check "load Rocket model" "from wrap_rocket import Rocket; m = Rocket(); m.load('models/Rocket_0'); print('loaded')"
-          # service.py imports TensorFlow, then torch (setup.py -> wrap_oscnn.py) in ONE process.
-          check "tensorflow then torch (AMBER's order)" "import tensorflow, torch; print(torch.Generator().seed())"
-          check "torch then tensorflow (the fix)" "import torch, tensorflow; print(torch.Generator().seed())"
-          echo "== diagnosis done"
-          DIAG
+          # The runner's CPU and kernel (the container shares both): the first thing to
+          # check if AMBER breaks on new runner hardware.
+          echo "runner CPU:$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2) · kernel $(uname -r)"
 
           # service.py imports TensorFlow before torch; in one process torch then aborts
           # ("random_device could not be read": it ends up in TensorFlow's older C++ runtime
@@ -346,17 +323,15 @@ jobs:
             -v "$PWD:/service" -w /service \
             -v "$HOME/.cache/amber-pip:/root/.cache/pip" \
             python:3.9-bookworm \
-            bash -c "pip install -q --root-user-action=ignore --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt && bash _smellbench_diag.sh && exec python -u -c 'import torch, runpy; runpy.run_path(\"service.py\", run_name=\"__main__\")'"
-          show_diag() { echo "---- AMBER diagnosis ----"; docker logs amber 2>&1 | sed -n '/^== CPU:/,/^== diagnosis done/p'; }
+            bash -c "pip install -q --root-user-action=ignore --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt && exec python -u -c 'import torch, runpy; runpy.run_path(\"service.py\", run_name=\"__main__\")'"
           for i in $(seq 1 450); do
-            if curl -sf http://localhost:5001/ >/dev/null; then echo "AMBER server is up (after $((i * 2))s)"; show_diag; exit 0; fi
+            if curl -sf http://localhost:5001/ >/dev/null; then echo "AMBER server is up (after $((i * 2))s)"; exit 0; fi
             if [[ "$(docker inspect -f '{{.State.Running}}' amber)" != true ]]; then
-              echo "::error::AMBER container stopped"; show_diag
-              echo "---- last container output ----"; docker logs --tail 40 amber 2>&1; exit 1
+              echo "::error::AMBER container stopped"; docker logs --tail 40 amber 2>&1; exit 1
             fi
             sleep 2
           done
-          echo "::error::AMBER server did not start within 15 minutes"; show_diag; docker logs --tail 40 amber 2>&1; exit 1
+          echo "::error::AMBER server did not start within 15 minutes"; docker logs --tail 40 amber 2>&1; exit 1
 
       # config_guard / bootstrap / dashboard helpers use only the standard library.
       - name: Set up Python
