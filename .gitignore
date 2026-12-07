@@ -18,7 +18,8 @@ app/bin/
 *.class
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
-!libs/*.jar
+!tools/jars/*.jar
+!tools/ast-generator/deps.jar
 !ju-to-jmh/*.jar
 
 # Pipeline output: one folder per SUT, runs/<owner>/<repo>/ (a flat runs/<name>/ also works).

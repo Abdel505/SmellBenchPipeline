@@ -62,7 +62,7 @@ E
 git -C "$R" commit -qam head
 echo "p/Foo" > "$TMP/classes.txt"
 mkdir -p "$TMP/ast"
-JAR="$(winpath "$PWD/libs/ast-generator.jar")"
+JAR="$(winpath "$PWD/tools/jars/ast-generator.jar")"
 ( cd "$R" && AST_PATH_PREFIX=mod/src/main/java AST_BASE_REV=HEAD~1 AST_HEAD_REV=HEAD AST_OUT_DIR="$(winpath "$TMP/ast")" \
     java -jar "$JAR" "$(winpath "$TMP/classes.txt")" >/dev/null 2>&1 )
 assert_eq 'p/Foo.<init>()' "$(cat "$TMP/ast/added_methods.txt" 2>/dev/null | tr -d '\r')" "ast: added constructor"

@@ -181,10 +181,10 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: smell-checker/requirements.txt
+          cache-dependency-path: tools/smell-checker/requirements.txt
 
       - name: Install smell-checker dependencies
-        run: pip install -r smell-checker/requirements.txt
+        run: pip install -r tools/smell-checker/requirements.txt
 
       # Compares SUT_BASE_SHA..HEAD when a base_ref was given, else HEAD~1..HEAD.
       - name: Detect changed methods
@@ -198,7 +198,7 @@ jobs:
           METHOD_SCOPE: ${{ inputs.method_scope || 'both' }}
 
       - name: Check smell applicability (LLM)
-        run: python smell-checker/smell_applicability_checker.py
+        run: python tools/smell-checker/smell_applicability_checker.py
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_ENDPOINT: ${{ vars.LLM_ENDPOINT || secrets.LLM_ENDPOINT }}

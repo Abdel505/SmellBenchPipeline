@@ -53,9 +53,9 @@ assert_eq "" "$(grep collect_applicability_targets <<< "$out")" "failed detect: 
 
 # smells = smells + filter; a failed check or a LIST_* mode does not filter.
 out="$(smells)"
-assert_contains "$out" "run smell-checker/smell_applicability_checker.py" "smells runs the checker"
+assert_contains "$out" "run tools/smell-checker/smell_applicability_checker.py" "smells runs the checker"
 assert_contains "$out" "run scripts/filter_methods_2.sh" "smells then filters"
-out="$(FAIL_SCRIPT=smell-checker/smell_applicability_checker.py smells)"
+out="$(FAIL_SCRIPT=tools/smell-checker/smell_applicability_checker.py smells)"
 assert_eq "" "$(grep filter_methods_2 <<< "$out")" "failed smells: no filter"
 assert_eq "" "$(LIST_METHODS=1 smells | grep filter_methods_2)" "LIST_METHODS: no filter"
 assert_eq "" "$(LIST_TEMPLATES=true smells | grep filter_methods_2)" "LIST_TEMPLATES: no filter"

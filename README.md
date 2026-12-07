@@ -21,8 +21,8 @@ SUT commit ─► detect ─► collect ─► smells (LLM) ─► filter ─►
 
 ## Requirements
 
-- **JDK 21**: the AST tool in `libs/` is built for Java 21. Benchmarks are still compiled for Java 17.
-- **Python 3.12** with `pip install -r smell-checker/requirements.txt`
+- **JDK 21**: the AST tool in `tools/jars/` is built for Java 21. Benchmarks are still compiled for Java 17.
+- **Python 3.12** with `pip install -r tools/smell-checker/requirements.txt`
 - **Git Bash** (on Windows) or any Linux shell
 - A **`.env`** file in the project root. It holds your keys and must never be committed:
   ```
@@ -147,9 +147,12 @@ Keys are stored as **repository secrets**, never in the code.
 | Path | What it contains |
 |---|---|
 | `scripts/` | The pipeline steps (`.sh`) plus shared helpers in `scripts/lib/` |
-| `smell-checker/` | The LLM smell checker and the 17 smell families (`generalized_templates.json`) |
-| `tools/` | Config guard, bootstrap comparison and dashboard generator |
-| `libs/` | Tool jars: AST generator, Chat2Benchmark, JMH / AMBER |
+| `tools/` | Everything the steps call: |
+| `tools/jars/` | Tool jars: AST generator, Chat2Benchmark, JMH / AMBER |
+| `tools/smell-checker/` | The LLM smell checker and the 17 smell families (`generalized_templates.json`) |
+| `tools/ast-generator/` | Source of the AST generator; `build.sh` rebuilds `tools/jars/ast-generator.jar` (dependencies from `deps.jar`) |
+| `tools/bootstrap/`, `tools/dashboard/` | Config guard, bootstrap comparison and dashboard generator |
+| `tools/maven-wrapper/` | Maven wrapper for SUTs that ship none |
 | `suts/` | One config file per repo (`<owner>/<repo>.env`): URL, branch, modules, build command |
 | `runs/<sut>/` | **Everything the pipeline writes for one SUT**, see [Output layout](#output-layout) |
 | `sut/` | The SUT clones, one folder per repo (not tracked) |

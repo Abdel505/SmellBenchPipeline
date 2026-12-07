@@ -69,7 +69,7 @@ sed "s|${SUT_SRC_STRIP}||; s|\.java\$||" \
 run_ast() {
   cd "${SUT_GIT_DIR}"
   AST_PATH_PREFIX="${SUT_SRC_STRIP}" AST_OUT_DIR="${SUT_DETECT_DIR}" \
-    java -jar "${ROOT_DIR}/libs/ast-generator.jar" "${SUT_DETECT_DIR}/changed_classes.txt"
+    java -jar "${ROOT_DIR}/tools/jars/ast-generator.jar" "${SUT_DETECT_DIR}/changed_classes.txt"
 }
 run_step "AST analysis" "${SUT_LOG_DIR}/ast-generator.log" run_ast
 

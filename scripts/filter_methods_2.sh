@@ -18,7 +18,7 @@ maybe_show_help "${1:-}"
 # smelly_methods.txt / clean_methods.txt based on the "applicable_families" field.
 #
 # Usage:
-#   python3 smell-checker/smell_applicability_checker.py
+#   python3 tools/smell-checker/smell_applicability_checker.py
 #   bash scripts/filter_methods_2.sh
 #
 # Inputs:

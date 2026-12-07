@@ -1,6 +1,6 @@
 #!/bin/bash
 #: Usage: bash scripts/generate_benchmark.sh <java_source_file> <method_id>   (shortcut: genbench)
-#: Asks the Chat2Benchmark v3 LLM (libs/chat2benchmark-v3.jar) for a JMH benchmark of one
+#: Asks the Chat2Benchmark v3 LLM (tools/jars/chat2benchmark-v3.jar) for a JMH benchmark of one
 #: method (1 generation + up to 5 fix-mode rounds), moves it from the production module's src/jmh/java to the
 #: SUT benchmark module (production class's package), then checks it: compile, method-target
 #: check and a short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true). Logs per method in
@@ -144,8 +144,8 @@ BENCH_CLASS="${CLASS_NAME}Benchmark_${METHOD_ID_SAFE}"
 PACKAGE_NAME="$(bench_package_for "$SOURCE_FILE")"
 TARGET_DIR="$(bench_dir_for "$SOURCE_FILE")"
 TARGET="${TARGET_DIR}/${BENCH_CLASS}.java"
-# Chat2Benchmark v3.0 (has -fix, no -out). The previous jar is kept as libs/chat2benchmark.jar.old.
-JAR="$(realpath "libs/chat2benchmark-v3.jar")"
+# Chat2Benchmark v3.0 (has -fix, no -out).
+JAR="$(realpath "tools/jars/chat2benchmark-v3.jar")"
 BENCH_MODEL="${BENCH_MODEL:-llama-3.3-70b-versatile}"
 # One generation, then up to MAX_FIXES rounds of v3 fix mode (-fix) on the same
 # file with the error text, as in the Flink notes. No hand-made code fixes.
@@ -302,8 +302,8 @@ compile_errors() {
 # Built like run-benchmarks.sh builds it (javac + the AMBER JMH annotation
 # processor + jmh-core-1.37-all), so it passes here only if it can run there.
 JMH_CHECK_DIR="${ROOT_DIR}/build/jmh-check/${BENCH_CLASS}"
-JMH_CORE="$(winpath "${ROOT_DIR}/libs/jmh-core-1.37-all.jar")"
-JMH_PROC="$(winpath "${ROOT_DIR}/libs/jmh-generator-annprocess-1.37-amber.jar")"
+JMH_CORE="$(winpath "${ROOT_DIR}/tools/jars/jmh-core-1.37-all.jar")"
+JMH_PROC="$(winpath "${ROOT_DIR}/tools/jars/jmh-generator-annprocess-1.37-amber.jar")"
 JMH_CHECK_TIMEOUT="${JMH_CHECK_TIMEOUT:-180}"
 JMH_CHECK_CP=""    # resolved once, on the first short run
 source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"

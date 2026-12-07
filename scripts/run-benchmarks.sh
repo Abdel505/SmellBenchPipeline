@@ -273,8 +273,8 @@ case "${SUT_BUILD_TOOL}" in
 esac
 [[ -d "${SUT_DIR}/${SUT_CLASSES_DIR}" ]] || cfg_fail SUT_CLASSES_DIR "${SUT_DIR}/${SUT_CLASSES_DIR}"
 
-AMBER_CORE="$(winpath "${ROOT_DIR}/libs/jmh-core-1.37-all.jar")"
-AMBER_PROC="$(winpath "${ROOT_DIR}/libs/jmh-generator-annprocess-1.37-amber.jar")"
+AMBER_CORE="$(winpath "${ROOT_DIR}/tools/jars/jmh-core-1.37-all.jar")"
+AMBER_PROC="$(winpath "${ROOT_DIR}/tools/jars/jmh-generator-annprocess-1.37-amber.jar")"
 CP="${AMBER_CORE}${SEP}$(winpath "${SUT_DIR}/${SUT_CLASSES_DIR}")"
 # Third-party jars the benchmarks need, one path per line: the benchmark module's own
 # dependencies, plus sut_extra_cp() from suts/<name>.env when defined (lib/sut_classpath.sh).

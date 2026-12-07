@@ -59,7 +59,7 @@ GRADLE
 
 # sut_bench_cp <sep> — every third-party jar the benchmarks need, one per line.
 # Needs SUT_GIT_DIR, SUT_BUILD_TOOL, SUT_BENCH_MODULE/SUT_MODULE, MVNW/GRADLEW.
-# JMH's own jars are dropped: the pipeline always uses libs/jmh-core-1.37-all.jar and
+# JMH's own jars are dropped: the pipeline always uses tools/jars/jmh-core-1.37-all.jar and
 # the AMBER annotation processor, and a second jmh-core must not shadow them.
 sut_bench_cp() {
   local sep="$1" module="${SUT_BENCH_MODULE:-${SUT_MODULE:-}}" jars=""

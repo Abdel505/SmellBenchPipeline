@@ -1,4 +1,4 @@
-#: Usage: python smell-checker/smell_applicability_checker.py   (shortcut: smells)
+#: Usage: python tools/smell-checker/smell_applicability_checker.py   (shortcut: smells)
 #: Asks the LLM which smell families apply to each method in
 #: runs/<sut>/1-detect/applicability-targets.json -> runs/<sut>/2-smells/applicability-results.json
 #:
@@ -48,7 +48,7 @@ DETECT_DIR = os.environ.get("SUT_DETECT_DIR") or os.path.join(RUN_DIR, "1-detect
 OUTPUT_DIR = os.environ.get("SUT_SMELLS_DIR") or os.path.join(RUN_DIR, "2-smells")   # output
 LOG_DIR    = os.environ.get("SUT_LOG_DIR")    or os.path.join(RUN_DIR, "logs")
 TARGET_JSON_PATH      = os.path.join(DETECT_DIR, "applicability-targets.json")
-TEMPLATES_JSON_PATH   = "smell-checker/generalized_templates.json"
+TEMPLATES_JSON_PATH   = str(Path(__file__).resolve().parent / "generalized_templates.json")   # next to this script
 OUTPUT_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-results.json")
 ADDED_METHODS_PATH    = os.path.join(DETECT_DIR, "added_methods.txt")
 MODIFIED_METHODS_PATH = os.path.join(DETECT_DIR, "modified_methods.txt")
