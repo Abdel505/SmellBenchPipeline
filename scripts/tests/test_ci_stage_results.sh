@@ -1,8 +1,8 @@
 #!/bin/bash
-# ci_stage_results.sh stages only the per-SUT result paths that exist (a new SUT has none yet).
+# stage_results.sh stages only the per-SUT result paths that exist (a new SUT has none yet).
 cd "$(dirname "$0")/../.." || exit 1
 source scripts/tests/lib_assert.sh
-SCRIPT="$PWD/scripts/ci_stage_results.sh"
+SCRIPT="$PWD/scripts/ci/stage_results.sh"
 R="$(mktemp -d)"; trap 'rm -rf "$R"' EXIT
 git -C "$R" init -q && mkdir -p "$R/runs/newsut/state" "$R/runs/newsut/1-detect" "$R/runs/othersut/1-detect"
 echo 'a|b|c' > "$R/runs/newsut/state/coverage-matrix.csv"; echo x > "$R/runs/newsut/1-detect/added_methods.txt"; echo y > "$R/runs/othersut/1-detect/added_methods.txt"

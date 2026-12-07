@@ -1,5 +1,5 @@
 #!/bin/bash
-# run-benchmarks.sh reads build/classpath settings from suts/<name>.env and fails fast on bad paths.
+# run_benchmarks.sh reads build/classpath settings from suts/<name>.env and fails fast on bad paths.
 cd "$(dirname "$0")/../.." || exit 1
 source scripts/tests/lib_assert.sh
 unset SUT SUT_NAME
@@ -20,7 +20,7 @@ SUT_CLASSES_DIR=missing/dir
 SUT_BENCH_HELPER_PKG=org.example.benchmark
 CFG
 
-out="$(SUT=${NAME} RUN_AMBER=0 bash scripts/run-benchmarks.sh SomeBenchmark 2>&1)"; rc=$?
+out="$(SUT=${NAME} RUN_AMBER=0 bash scripts/pipeline/run_benchmarks.sh SomeBenchmark 2>&1)"; rc=$?
 assert_eq 1 "$rc" "exits 1 on missing classes dir"
 assert_contains "$out" "SUT_CLASSES_DIR not found:" "names the bad setting"
 assert_contains "$out" "suts/${NAME}.env" "points to the config file"

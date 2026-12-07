@@ -41,7 +41,7 @@ else:
     load_dotenv()
 
 # --- CONFIGURATION ---
-# Per-SUT folders (runs/<owner>/<repo>/...): exported by sut.env / load_sut (and by CI's ci_load_sut.sh).
+# Per-SUT folders (runs/<owner>/<repo>/...): exported by sut.env / load_sut (and by CI's load_sut.sh).
 RUN_DIR    = os.environ.get("SUT_RUN_DIR") or os.path.join(
     "runs", os.environ.get("SUT") or os.environ.get("SUT_NAME") or "raphw/byte-buddy")
 DETECT_DIR = os.environ.get("SUT_DETECT_DIR") or os.path.join(RUN_DIR, "1-detect")   # input
@@ -188,13 +188,13 @@ def _print_methods():
         target_data = json.loads(Path(TARGET_JSON_PATH).read_text(encoding="utf-8"))
         targets = _build_targets(target_data)
     if not targets:
-        print("No methods — run scripts/collect_applicability_targets.sh first")
+        print("No methods — run scripts/pipeline/collect_applicability_targets.sh first")
         return
     added_set    = _load_method_set(ADDED_METHODS_PATH)
     modified_set = _load_method_set(MODIFIED_METHODS_PATH)
     rows = []
     for target in targets:
-        # Same key format as to_slash_dot_key() in scripts/filter_methods_2.sh
+        # Same key format as to_slash_dot_key() in scripts/pipeline/filter_methods.sh
         path = target["file_path"].replace("\\", "/").split("/main/java/")[-1].removesuffix(".java")
         method = target["method_signature"]
         key = f"{path}{'$' if '.' in method.split('(', 1)[0] else '.'}{method}"   # nested class: Foo$Bar.run()
@@ -298,7 +298,7 @@ if ONLY_METHOD:
              "use the exact signature from LIST_METHODS=1 smells.")
     log_info(f"method   : {ONLY_METHOD} (only this one)")
 
-# Skipped methods stay out of the results: filter_methods_2.sh would count them as clean.
+# Skipped methods stay out of the results: filter_methods.sh would count them as clean.
 target_json_object_list = _all_targets if max_methods is None else _all_targets[:max_methods]
 for target in target_json_object_list:
     detail(f"method: {target['file_path']} :: {target['method_signature']}")

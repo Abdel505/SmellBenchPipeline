@@ -98,7 +98,7 @@ printf '%s\n' 'org/acme/App.<init>(int)' 'org/acme/App.run(int)' 'org/acme/App$I
   'org/acme/App$Point.<init>(int,String)' 'org/acme/App$Mode.code(List)' \
   'org/acme/App$Inner.noBody()' 'org/acme/App.missing()' > "$TMP/added.txt"
 : > "$TMP/modified.txt"; : > "$TMP/deleted.txt"
-out="$(SUT=${NAME} bash scripts/collect_applicability_targets.sh "$TMP/added.txt" "$TMP/modified.txt" "$TMP/deleted.txt" 2>&1)"
+out="$(SUT=${NAME} bash scripts/pipeline/collect_applicability_targets.sh "$TMP/added.txt" "$TMP/modified.txt" "$TMP/deleted.txt" 2>&1)"
 json="runs/${NAME}/1-detect/applicability-targets.json"
 src() {   # <method id> → that method's snippet
   python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(next(iter(d.values()))['method_sources'].get(sys.argv[2],'<none>'))" "$json" "$1"
@@ -125,7 +125,7 @@ f="$(winpath "$PWD/sut/${NAME}/core/src/main/java/org/acme/App.java")"
 mkdir -p "runs/${NAME}/2-smells"   # the smells step creates it in a real run
 printf '[{"file_path":"%s","method_signature":"Inner.run(int)","applicable_families":["x"]},{"file_path":"%s","method_signature":"<init>(int)","applicable_families":[]}]' "$f" "$f" \
   > "runs/${NAME}/2-smells/applicability-results.json"
-SUT=${NAME} bash scripts/filter_methods_2.sh >/dev/null 2>&1
+SUT=${NAME} bash scripts/pipeline/filter_methods.sh >/dev/null 2>&1
 assert_contains "$(cat "runs/${NAME}/2-smells/smelly_methods.txt")" "| Inner.run(int) | added" "filter: nested id matched to its AST entry"
 assert_contains "$(cat "runs/${NAME}/2-smells/clean_methods.txt")"  "| <init>(int) | added"    "filter: constructor id matched"
 
@@ -139,12 +139,12 @@ public class AppBenchmark_x {
     @Benchmark public int run() { return inner.run(1); }
 }
 E
-check() { SUT=${NAME} bash scripts/validate_benchmark.sh "$TMP/AppBenchmark_x.java" "$1" 2>&1 | head -1; }
+check() { SUT=${NAME} bash scripts/pipeline/validate_benchmark.sh "$TMP/AppBenchmark_x.java" "$1" 2>&1 | head -1; }
 one() {   # <@Benchmark method to keep> — writes a file with only that benchmark
   awk -v keep="$1" '/@Benchmark/ { if ($0 !~ " " keep "\\(") next } { print }' "$TMP/AppBenchmark_x.java" > "$TMP/one/AppBenchmark_x.java"
 }
 mkdir -p "$TMP/one"
-v() { SUT=${NAME} bash scripts/validate_benchmark.sh "$TMP/one/AppBenchmark_x.java" "$1" 2>&1 | head -1; }
+v() { SUT=${NAME} bash scripts/pipeline/validate_benchmark.sh "$TMP/one/AppBenchmark_x.java" "$1" 2>&1 | head -1; }
 one ctor;       assert_contains "$(v '<init>(int)')"            PASS "validate: constructor via new App(...)"
 one nestedCtor; assert_contains "$(v 'Inner.<init>()')"         PASS "validate: nested constructor via new App.Inner()"
 one fmt3;       assert_contains "$(v 'fmt(String,Object[])')"   PASS "validate: varargs call with 2 extra args"

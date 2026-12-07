@@ -11,7 +11,7 @@ printf '%s\n' "SUT_NAME=${N}" "SUT_REPO_URL=https://example.invalid/x" "SUT_BRAN
   "SUT_MODULE=core" "SUT_BENCH_MODULE=bench" "SUT_BUILD_TOOL=none" "SUT_CLASSES_DIR=core/classes" > "suts/${N}.env"
 mkdir -p "runs/${N}/state" "runs/${N}/1-detect"
 OUT="runs/${N}/1-detect"
-run() { SUT=$N bash scripts/changed_benchmarks.sh 2>&1; }
+run() { SUT=$N bash scripts/pipeline/changed_benchmarks.sh 2>&1; }
 
 # Matrix rows written on two machines (Windows and a CI runner), CRLF line endings.
 printf '%s\r\n' \

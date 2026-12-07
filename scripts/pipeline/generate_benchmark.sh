@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/generate_benchmark.sh <java_source_file> <method_id>   (shortcut: genbench)
+#: Usage: bash scripts/pipeline/generate_benchmark.sh <java_source_file> <method_id>   (shortcut: genbench)
 #: Asks the Chat2Benchmark v3 LLM (tools/jars/chat2benchmark-v3.jar) for a JMH benchmark of one
 #: method (1 generation + up to 5 fix-mode rounds), moves it from the production module's src/jmh/java to the
 #: SUT benchmark module (production class's package), then checks it: compile, method-target
@@ -16,11 +16,11 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
 # --- Load local secrets if .env exists ---
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [[ -f "${ROOT_DIR}/.env" ]]; then
   set -o allexport
   source "${ROOT_DIR}/.env"
@@ -81,7 +81,7 @@ export MAVEN_OPTS="${MAVEN_OPTS:-} ${JAVA_UTF8[*]}"
 # paths. One written by a build WITHOUT UTF-8 holds "Università" in the Windows
 # code page, and a UTF-8 build then fails reading it ("Error reading old mojo
 # status ... Input length = 1"). Only such caches are removed: that module is
-# recompiled once, and its new cache is UTF-8. (run-benchmarks.sh removes all of
+# recompiled once, and its new cache is UTF-8. (run_benchmarks.sh removes all of
 # them on every build instead, which here would mean a full rebuild per check.)
 drop_non_utf8_maven_status() {
   # <root or module>/target/maven-status/<plugin>/<goal>/<execution>/*.lst
@@ -207,7 +207,7 @@ printf '{ "%s": ["%s"] }\n' "$SOURCE_FILE_WIN" "$METHOD_LABEL" > "$INPUT_JSON"
 
 # --- Method-target validation (benchmark_calls_target() and its helpers) ---
 # Lives in scripts/lib/benchmark_validation.sh so it can also be driven
-# standalone via scripts/validate_benchmark.sh, independent of a full
+# standalone via scripts/pipeline/validate_benchmark.sh, independent of a full
 # generation attempt.
 source "${ROOT_DIR}/scripts/lib/benchmark_validation.sh"
 
@@ -299,7 +299,7 @@ compile_errors() {
 
 # --- Short JMH run (Flink notes: -f 0 -i 1 -wi 0 -bm ss -foe true, timeout 180 s) ---
 # Only proves the benchmark runs without an exception; it is not a measurement.
-# Built like run-benchmarks.sh builds it (javac + the AMBER JMH annotation
+# Built like run_benchmarks.sh builds it (javac + the AMBER JMH annotation
 # processor + jmh-core-1.37-all), so it passes here only if it can run there.
 JMH_CHECK_DIR="${ROOT_DIR}/build/jmh-check/${BENCH_CLASS}"
 JMH_CORE="$(winpath "${ROOT_DIR}/tools/jars/jmh-core-1.37-all.jar")"
@@ -309,7 +309,7 @@ JMH_CHECK_CP=""    # resolved once, on the first short run
 source "${ROOT_DIR}/scripts/lib/sut_classpath.sh"
 
 # Classpath for the short run: jmh-core, the SUT classes and the benchmark module's
-# third-party jars (sut_bench_cp, the same as run-benchmarks.sh). The SUT classes
+# third-party jars (sut_bench_cp, the same as run_benchmarks.sh). The SUT classes
 # exist because the benchmark-module compile (-am) has just built them.
 jmh_check_cp() {
   [[ -n "$JMH_CHECK_CP" ]] && return 0

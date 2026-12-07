@@ -9,7 +9,7 @@ assert_eq yes "$([[ -s runs/raphw/byte-buddy/state/best-result.json ]] && echo y
 assert_eq no  "$([[ -e data/raphw/byte-buddy/coverage-matrix.csv ]] && echo yes || echo no)" "no matrix left at the old path"
 
 # lookup finds the benchmark through the per-SUT matrix (still holding absolute C:/ paths, task 6b).
-out="$(bash scripts/lookup_benchmark.sh 'net.bytebuddy.dynamic.loading.ClassLoadingStrategy.opened()' 2>&1)"
+out="$(bash scripts/pipeline/lookup_benchmark.sh 'net.bytebuddy.dynamic.loading.ClassLoadingStrategy.opened()' 2>&1)"
 assert_eq ClassLoadingStrategyBenchmark_opened "$out" "lookup via per-SUT matrix"
 
 # bench_store_pull restores every stored benchmark from runs/raphw/byte-buddy/benchmarks/.
@@ -46,24 +46,24 @@ printf '%s\n' \
   > "runs/${NAME}/state/coverage-matrix.csv"
 printf '%s\n' 'org/example/Foo.run(int)' > "runs/${NAME}/1-detect/modified_methods.txt"
 printf '%s\n' 'org/example/Foo$Inner.go()' > "runs/${NAME}/1-detect/added_methods.txt"
-out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh --changed 2>&1)"; rc=$?
+out="$(SUT=${NAME} bash scripts/pipeline/lookup_benchmark.sh --changed 2>&1)"; rc=$?
 assert_eq 0 "$rc" "--changed finds benchmarks"
 assert_eq $'FooBenchmark_run_int\nFooBenchmark_Inner_go' "$out" "--changed: changed methods only, Windows and CI paths alike"
 : > "runs/${NAME}/1-detect/modified_methods.txt"; : > "runs/${NAME}/1-detect/added_methods.txt"
-out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh --changed 2>&1)"; rc=$?
+out="$(SUT=${NAME} bash scripts/pipeline/lookup_benchmark.sh --changed 2>&1)"; rc=$?
 assert_eq 1 "$rc" "--changed with no changed method → exit 1"
 assert_eq "" "$out" "--changed with no changed method → no output"
 
 # --- Matrix rows match across machines: a row written on Windows, the method seen in CI ---
 CI_FOO="/home/runner/work/sut/${NAME}/core/src/main/java/org/example/Foo.java"
-out="$(SUT=${NAME} bash scripts/lookup_benchmark.sh "$CI_FOO" 'run(int)' 2>&1)"
+out="$(SUT=${NAME} bash scripts/pipeline/lookup_benchmark.sh "$CI_FOO" 'run(int)' 2>&1)"
 assert_eq "FooBenchmark_run_int" "$out" "lookup: CI path finds the row written on Windows"
 
 # matrix: the method already has a microbenchmark (Windows row) → MODIFIED, kept, nothing generated.
 printf '%s\n' "${CI_FOO} | run(int) | modified" > "runs/${NAME}/2-smells/smelly_methods.txt"
 : > "runs/${NAME}/1-detect/deleted_methods.txt"
 before="$(cat "runs/${NAME}/state/coverage-matrix.csv")"
-out="$(SUT=${NAME} NO_COLOR=1 bash scripts/update_coverage_matrix.sh 2>&1)"; rc=$?
+out="$(SUT=${NAME} NO_COLOR=1 bash scripts/pipeline/update_coverage_matrix.sh 2>&1)"; rc=$?
 assert_eq 0 "$rc" "matrix: existing microbenchmark → no failure (nothing generated)"
 assert_contains "$out" "MODIFIED  Foo :: run(int)" "matrix: Windows row recognised in CI (MODIFIED, not ADDED)"
 assert_contains "$out" "kept: already has FooBenchmark_run_int" "matrix: the microbenchmark is kept"
@@ -72,7 +72,7 @@ assert_eq "$before" "$(cat "runs/${NAME}/state/coverage-matrix.csv")" "matrix: n
 # matrix: a deleted method removes its row, whatever machine wrote it.
 : > "runs/${NAME}/2-smells/smelly_methods.txt"
 printf '%s\n' 'org/example/Foo.run(int)' > "runs/${NAME}/1-detect/deleted_methods.txt"
-SUT=${NAME} NO_COLOR=1 bash scripts/update_coverage_matrix.sh >/dev/null 2>&1
+SUT=${NAME} NO_COLOR=1 bash scripts/pipeline/update_coverage_matrix.sh >/dev/null 2>&1
 assert_eq "" "$(grep -F 'run(int)' "runs/${NAME}/state/coverage-matrix.csv")" "matrix: deleted method's Windows row removed"
 assert_eq 2 "$(grep -c . "runs/${NAME}/state/coverage-matrix.csv")" "matrix: the other rows are kept"
 

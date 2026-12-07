@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/add_sut.sh <git-url> [name] [--module <dir>] [--force]   (shortcut: addsut)
+#: Usage: bash scripts/setup/add_sut.sh <git-url> [name] [--module <dir>] [--force]   (shortcut: addsut)
 #: Clones a Java repo into sut/<owner>/<repo>, detects its settings and writes suts/<owner>/<repo>.env,
 #: plus an empty runs/<owner>/<repo>/ folder (state/, benchmarks/; the stage folders appear on the first run).
 #: The SUT name is owner/repo, taken from the URL (override: second argument, also owner/repo).
@@ -15,10 +15,10 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
 die() { echo "[addsut] $*" >&2; exit 2; }
 
@@ -107,7 +107,7 @@ mkdir -p "$(dirname "$CFG")" "runs/${NAME}/state" "runs/${NAME}/benchmarks"
 # Every value is shell-quoted (printf %q), so spaces and shell characters (& # $ ...) survive sourcing.
 q() { printf %q "$1"; }
 {
-  echo "# SUT config: ${NAME}. Written by scripts/add_sut.sh — check it, then: SUT=${NAME} source sut.env"
+  echo "# SUT config: ${NAME}. Written by scripts/setup/add_sut.sh — check it, then: SUT=${NAME} source sut.env"
   echo "# Paths are relative to the SUT root (sut/${NAME}/)."
   echo "SUT_NAME=$(q "$NAME")"
   echo "SUT_REPO_URL=$(q "$URL")"

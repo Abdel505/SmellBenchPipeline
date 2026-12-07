@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: SUT=<name> [SUT_REPO=<owner/repo|url>] [SUT_REF=<sha>] bash scripts/ci_load_sut.sh   (GitHub Actions step)
+#: Usage: SUT=<name> [SUT_REPO=<owner/repo|url>] [SUT_REF=<sha>] bash scripts/ci/load_sut.sh   (GitHub Actions step)
 #: Loads suts/<name>.env, appends every SUT_* variable to $GITHUB_ENV so later steps see them,
 #: and clones the SUT (SUT_REPO_URL @ SUT_BRANCH, depth 2 for detect's HEAD~1..HEAD) if missing.
 #: Option A (a SUT fork calls the workflow): SUT_REPO replaces the config's SUT_REPO_URL, and
@@ -7,10 +7,10 @@
 #: SUT_BASE_REF (optional) is the old commit to compare with instead of the parent (fetched
 #: too, exported as SUT_BASE_SHA): the CI form of `compare <new> <old>`.
 set -euo pipefail
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
-source "$(dirname "$0")/lib/sut_config.sh"
+source "$(dirname "$0")/../lib/sut_config.sh"
 load_sut "${SUT:-raphw/byte-buddy}" 2>/dev/null || { load_sut "${SUT:-raphw/byte-buddy}"; exit 1; }
 
 # owner/repo → GitHub URL; anything else (a URL or a local path) is used as is.

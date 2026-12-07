@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/update_coverage_matrix.sh [smelly.txt] [deleted.txt]   (shortcut: matrix)
+#: Usage: bash scripts/pipeline/update_coverage_matrix.sh [smelly.txt] [deleted.txt]   (shortcut: matrix)
 #: Generates benchmarks for smelly methods (via generate_benchmark.sh), removes them for
 #: deleted methods, and updates runs/<sut>/state/coverage-matrix.csv.
 #:
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
 # update_coverage_matrix.sh
@@ -36,17 +36,17 @@ METHOD="$(echo "${METHOD:-}" | xargs)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # SUT paths (SUT_SRC_ROOT, SUT_DATA_DIR) come from suts/<name>.env.
-source "${SCRIPT_DIR}/lib/sut_config.sh"
+source "${SCRIPT_DIR}/../lib/sut_config.sh"
 load_sut || exit 1
-source "${SCRIPT_DIR}/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
+source "${SCRIPT_DIR}/../lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 SMELLY_FILE="${1:-${SUT_SMELLS_DIR}/smelly_methods.txt}"
 DELETED_FILE="${2:-${SUT_DETECT_DIR}/deleted_methods.txt}"
 MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 mkdir -p "${SUT_DATA_DIR}"
-source "${SCRIPT_DIR}/lib/bench_naming.sh"
+source "${SCRIPT_DIR}/../lib/bench_naming.sh"
 
 # Restore stored benchmarks first (fresh SUT clone has none); generate_benchmark.sh skips its own pull.
-source "${SCRIPT_DIR}/lib/bench_store.sh"
+source "${SCRIPT_DIR}/../lib/bench_store.sh"
 bench_store_pull
 export BENCH_STORE_PULLED=1
 

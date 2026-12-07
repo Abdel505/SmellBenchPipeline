@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/validate_benchmark.sh <Benchmark.java> <method_id> [sut_source.java]   (shortcut: validate)
+#: Usage: bash scripts/pipeline/validate_benchmark.sh <Benchmark.java> <method_id> [sut_source.java]   (shortcut: validate)
 #: Checks that an existing benchmark really calls the target method/overload. Prints PASS/FAIL.
 #:
 #: Commands:
@@ -12,14 +12,14 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
 # Standalone entry point for benchmark_calls_target() (scripts/lib/benchmark_validation.sh)
 # — lets the method-target validation be run/audited against an already-generated
 # benchmark file without going through a full generate_benchmark.sh attempt.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/lib/benchmark_validation.sh"
+source "${SCRIPT_DIR}/../lib/benchmark_validation.sh"
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
   echo "Usage: $0 <generated_benchmark_java_file> <method_id> [sut_source_file]"
@@ -40,7 +40,7 @@ SUT_FILE="${3:-}"
 # The name a call uses: the method name, or for a constructor ("<init>(int)",
 # "Bar.<init>(int)") the class name. The SUT class name comes from the SUT file,
 # else from the benchmark's name (<Class>Benchmark_<method>).
-source "$(dirname "$0")/lib/bench_naming.sh"
+source "$(dirname "$0")/../lib/bench_naming.sh"
 CLASS_NAME="$(basename "${SUT_FILE:-$FILE}" .java)"
 CLASS_NAME="${CLASS_NAME%%Benchmark_*}"
 METHOD="$(method_call_name "$METHOD_ID" "$CLASS_NAME")"

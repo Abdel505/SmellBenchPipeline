@@ -1,14 +1,14 @@
 #!/bin/bash
-#: Usage: bash scripts/collect_applicability_targets.sh [added.txt] [modified.txt] [deleted.txt]   (shortcut: collect)
+#: Usage: bash scripts/pipeline/collect_applicability_targets.sh [added.txt] [modified.txt] [deleted.txt]   (shortcut: collect)
 #: Extracts the source of each added/modified method -> runs/<sut>/1-detect/applicability-targets.json
 #:
 #: Run from SmellBenchPipeline/ after:  source sut.env   (else every method is skipped)
 #:
 #: Commands:
-#:   bash scripts/collect_applicability_targets.sh                               # added + modified (default)
-#:   METHOD_SCOPE=modified bash scripts/collect_applicability_targets.sh         # modified only
-#:   METHOD_SCOPE=added bash scripts/collect_applicability_targets.sh            # added only
-#:   bash scripts/collect_applicability_targets.sh <added.txt> <modified.txt>    # custom input files
+#:   bash scripts/pipeline/collect_applicability_targets.sh                               # added + modified (default)
+#:   METHOD_SCOPE=modified bash scripts/pipeline/collect_applicability_targets.sh         # modified only
+#:   METHOD_SCOPE=added bash scripts/pipeline/collect_applicability_targets.sh            # added only
+#:   bash scripts/pipeline/collect_applicability_targets.sh <added.txt> <modified.txt>    # custom input files
 #:
 #: Defaults: inputs runs/<sut>/1-detect/{added,modified,deleted}_methods.txt, METHOD_SCOPE=both
 #:
@@ -16,13 +16,13 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
 # SUT_SRC_ROOT (read by the Python part below) comes from suts/<name>.env.
-source "$(dirname "$0")/lib/sut_config.sh"
+source "$(dirname "$0")/../lib/sut_config.sh"
 load_sut || exit 1
-source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
+source "$(dirname "$0")/../lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 
 # collect_applicability_targets.sh
 # Reads added/modified_methods.txt, loads full Java source per method,

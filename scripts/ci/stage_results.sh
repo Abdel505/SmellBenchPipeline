@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: SUT_NAME=<name> bash scripts/ci_stage_results.sh [stage|restore|save]   (GitHub Actions)
+#: Usage: SUT_NAME=<name> bash scripts/ci/stage_results.sh [stage|restore|save]   (GitHub Actions)
 #:   stage   (default) git-add the durable results of one SUT in the pipeline repo. Paths that
 #:           don't exist yet (a new SUT's first run) are skipped. Never "git add .".
 #:   restore (Option A) copy the SUT's saved state from the fork's results branch into the

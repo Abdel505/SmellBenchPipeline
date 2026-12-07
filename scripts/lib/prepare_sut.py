@@ -1,4 +1,4 @@
-"""Patch a SUT's build files so generated JMH benchmarks compile (used by scripts/prepare_sut.sh).
+"""Patch a SUT's build files so generated JMH benchmarks compile (used by scripts/setup/prepare_sut.sh).
 
 Usage:
   python prepare_sut.py apply <sut_dir> <bench_module> <maven|gradle>

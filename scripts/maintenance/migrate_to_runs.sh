@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/migrate_to_runs.sh [--dry-run]
+#: Usage: bash scripts/maintenance/migrate_to_runs.sh [--dry-run]
 #: One-time move of every configured SUT's output (suts/*.env) from the old layout
 #:   data/<sut>/  benchmarks/<sut>/  bench-reports/<sut>/  pipeline-output/<sut>/  build/run-logs/<sut>/
 #: into runs/<sut>/{state,benchmarks,1-detect,2-smells,3-generate,4-reports,logs}/.
@@ -7,9 +7,9 @@
 #: Nothing is overwritten: a target that already exists is skipped with a warning.
 #: Safe to run again: whatever was already moved is simply not found at the old path.
 set -euo pipefail
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/lib/sut_config.sh
 
 DRY=""; [[ "${1:-}" == "--dry-run" ]] && DRY=1

@@ -32,11 +32,11 @@ starting point (verify against current line numbers — the doc's hints may drif
 1. `ASTGenerator.java` → `extractMethodNameAndParameters()` — remove the
    `//TODO: ADD PARAMETERS` shortcut, return the parameter-qualified identifier instead of the
    bare method name.
-2. `scripts/detect_changed_methods.sh` — emit the new qualified identifier in its output.
-3. `scripts/filter_methods_2.sh` — update key construction to use the new identifier.
-4. `scripts/lookup_benchmark.sh` — update the matrix grep and the FQN-parsing branch to use the
+2. `scripts/pipeline/detect_changed_methods.sh` — emit the new qualified identifier in its output.
+3. `scripts/pipeline/filter_methods.sh` — update key construction to use the new identifier.
+4. `scripts/pipeline/lookup_benchmark.sh` — update the matrix grep and the FQN-parsing branch to use the
    new identifier.
-5. `scripts/generate_benchmark.sh` — sanitize the identifier before using it as the
+5. `scripts/pipeline/generate_benchmark.sh` — sanitize the identifier before using it as the
    `BENCH_CLASS` suffix (parens/commas aren't valid in a Java identifier — strip or replace
    them, e.g. `(` `)` `,` → `_`).
 6. `data/coverage-matrix.csv` — update the method column to store the new qualified identifier

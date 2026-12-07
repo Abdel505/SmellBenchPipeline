@@ -17,12 +17,12 @@ printf '%s\n' "SUT_NAME=${NAME}" "SUT_REPO_URL=https://example.invalid/x" "SUT_B
   "SUT_BENCH_MODULE=core" "SUT_BUILD_TOOL=none" "SUT_CLASSES_DIR=core/classes" \
   "SUT_BENCH_HELPER_PKG=org.acme.benchmark" > "suts/${NAME}.env"
 
-out="$(SUT=${NAME} bash scripts/detect_changed_methods.sh 2>&1)"
+out="$(SUT=${NAME} bash scripts/pipeline/detect_changed_methods.sh 2>&1)"
 assert_contains "$out" "SUT_GIT_DIR=" "detect prints its SUT"
 assert_contains "$out" "/sut/${NAME}" "detect uses the selected SUT"
 
 echo "org/acme/App.twice(int)" > "$TMP/added.txt"; : > "$TMP/modified.txt"; : > "$TMP/deleted.txt"
-SUT=${NAME} METHOD_SCOPE=both bash scripts/collect_applicability_targets.sh "$TMP/added.txt" "$TMP/modified.txt" "$TMP/deleted.txt" >/dev/null 2>&1
+SUT=${NAME} METHOD_SCOPE=both bash scripts/pipeline/collect_applicability_targets.sh "$TMP/added.txt" "$TMP/modified.txt" "$TMP/deleted.txt" >/dev/null 2>&1
 assert_contains "$(cat runs/${NAME}/1-detect/applicability-targets.json 2>/dev/null)" "return a * 2" "collect writes into runs/<sut>/1-detect/"
 assert_eq yes "$([[ -f runs/${NAME}/1-detect/changed_files.txt ]] && echo yes)" "detect writes into runs/<sut>/1-detect/"
 after="$(find runs -path "runs/${NAME}" -prune -o -type f -print 2>/dev/null | sort | xargs -r md5sum 2>/dev/null)"
@@ -36,9 +36,9 @@ echo 'package org.acme; public class Foo { int one() { return 1; } }' > "$S/core
 "${G[@]}" add -A; "${G[@]}" commit -qm c2
 echo readme > "$S/README"; "${G[@]}" add -A; "${G[@]}" commit -qm c3
 
-SUT=${NAME} bash scripts/detect_changed_methods.sh >/dev/null 2>&1
+SUT=${NAME} bash scripts/pipeline/detect_changed_methods.sh >/dev/null 2>&1
 assert_eq "" "$(cat runs/${NAME}/1-detect/changed_files.txt)" "default HEAD~1..HEAD: README-only commit, no Java files"
-SUT=${NAME} AST_BASE_REV="$C1" bash scripts/detect_changed_methods.sh >/dev/null 2>&1
+SUT=${NAME} AST_BASE_REV="$C1" bash scripts/pipeline/detect_changed_methods.sh >/dev/null 2>&1
 assert_contains "$(cat runs/${NAME}/1-detect/changed_files.txt)" "org/acme/Foo.java" "AST_BASE_REV=c1: c1..HEAD lists Foo.java"
 
 finish

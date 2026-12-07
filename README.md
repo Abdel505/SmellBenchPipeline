@@ -146,7 +146,12 @@ Keys are stored as **repository secrets**, never in the code.
 
 | Path | What it contains |
 |---|---|
-| `scripts/` | The pipeline steps (`.sh`) plus shared helpers in `scripts/lib/` |
+| `scripts/` | All shell scripts, grouped by role: |
+| `scripts/pipeline/` | The pipeline steps: detect, collect, filter, matrix, lookup, generate, validate, run |
+| `scripts/setup/` | Add a new SUT (`add_sut.sh`) and patch its build so benchmarks compile (`prepare_sut.sh`) |
+| `scripts/ci/` | Used only by GitHub Actions: `load_sut.sh` (clone + env), `stage_results.sh` (results branch) |
+| `scripts/maintenance/` | One-off tools, e.g. `migrate_to_runs.sh` |
+| `scripts/lib/` | Shared helpers sourced by the scripts above |
 | `tools/` | Everything the steps call: |
 | `tools/jars/` | Tool jars: AST generator, Chat2Benchmark, JMH / AMBER |
 | `tools/smell-checker/` | The LLM smell checker and the 17 smell families (`generalized_templates.json`) |
@@ -175,5 +180,5 @@ runs/<owner>/<repo>/
 ```
 
 `KEPT` = carried from run to run (restored in CI); `run` = rewritten by each run. Clones made before
-this layout: `bash scripts/migrate_to_runs.sh` moves the old `data/`, `benchmarks/`, `bench-reports/`,
+this layout: `bash scripts/maintenance/migrate_to_runs.sh` moves the old `data/`, `benchmarks/`, `bench-reports/`,
 `pipeline-output/` and `build/run-logs/` folders into `runs/` (`--dry-run` shows the moves first).

@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/changed_benchmarks.sh            (CI: job 2 of build.yml)
+#: Usage: bash scripts/pipeline/changed_benchmarks.sh            (CI: job 2 of build.yml)
 #: Prints the microbenchmark class of every method changed in this run (added or modified,
 #: from detect) that has a row in the coverage matrix, one per line, nothing if none.
 #: Methods without a microbenchmark (clean, or generation failed) are left out.
@@ -10,12 +10,12 @@
 #:
 #: Run after: source sut.env   (or SUT=<name>)
 set -euo pipefail
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
-source "$(dirname "$0")/lib/sut_config.sh"
+source "$(dirname "$0")/../lib/sut_config.sh"
 load_sut || exit 2
-source "$(dirname "$0")/lib/bench_naming.sh"   # split_method_entry
+source "$(dirname "$0")/../lib/bench_naming.sh"   # split_method_entry
 
 MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 [[ -s "$MATRIX" ]] || exit 0

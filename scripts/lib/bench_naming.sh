@@ -21,7 +21,7 @@
 #   net/x/Foo$Bar.run(int)      -> file net/x/Foo   method id Bar.run(int)
 #   net/x/Foo$Bar$Baz.<init>()  -> file net/x/Foo   method id Bar$Baz.<init>()
 # The reverse (file + method id -> entry) is method_entry_key, and the same rule
-# is written in Python in collect_applicability_targets.sh, filter_methods_2.sh
+# is written in Python in collect_applicability_targets.sh, filter_methods.sh
 # and tools/smell-checker/smell_applicability_checker.py.
 
 # split_method_entry <entry> — prints "<file class path>|<method id>".

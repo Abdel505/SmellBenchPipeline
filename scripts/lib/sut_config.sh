@@ -29,7 +29,7 @@ resolve_sut() {
 
 load_sut() {
   local name="${1:-${SUT:-${SUT_NAME:-raphw/byte-buddy}}}" resolved rc
-  # "&& rc=0 || rc=$?" keeps a "set -e" caller (ci_load_sut.sh) alive to print the message below.
+  # "&& rc=0 || rc=$?" keeps a "set -e" caller (load_sut.sh) alive to print the message below.
   resolved="$(resolve_sut "$name")" && rc=0 || rc=$?
   if (( rc == 2 )); then
     echo "[sut_config] '${name}' is ambiguous; use owner/repo: $(list_suts | grep -E "/${name}\$" | tr '\n' ' ')" >&2

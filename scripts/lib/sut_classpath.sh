@@ -1,5 +1,5 @@
 # Third-party classpath for compiling and running the benchmarks, shared by
-# run-benchmarks.sh and generate_benchmark.sh (short JMH run).
+# run_benchmarks.sh and generate_benchmark.sh (short JMH run).
 #
 # General rule, for any cloned repo: the jars come from the BENCHMARK module's own
 # dependencies (SUT_BENCH_MODULE, or SUT_MODULE / the root when there is none).

@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/lookup_benchmark.sh <fqn> | <java_file> <method_id> | --changed   (shortcut: lookup)
+#: Usage: bash scripts/pipeline/lookup_benchmark.sh <fqn> | <java_file> <method_id> | --changed   (shortcut: lookup)
 #: Prints the benchmark class(es) tracked in runs/<sut>/state/coverage-matrix.csv for a method.
 #: Exit 0 = found, 1 = not found.
 #:
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
 # lookup_benchmark.sh
@@ -39,7 +39,7 @@ maybe_show_help "${1:-}"
 #   1 — not found
 
 # SUT paths (SUT_DATA_DIR, SUT_SRC_ROOT) come from suts/<name>.env.
-source "$(dirname "$0")/lib/sut_config.sh"
+source "$(dirname "$0")/../lib/sut_config.sh"
 load_sut || exit 2
 MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 
@@ -60,7 +60,7 @@ fi
 # source file as an absolute path (a Windows one when written locally, a Linux one in
 # CI), so rows are matched on the package path below .../main/java/ plus the method id.
 if [[ "$1" == "--changed" ]]; then
-    source "$(dirname "$0")/lib/bench_naming.sh"
+    source "$(dirname "$0")/../lib/bench_naming.sh"
     [[ -f "$MATRIX" ]] || exit 1
     declare -A CHANGED=()
     for list in "${SUT_DETECT_DIR}/added_methods.txt" "${SUT_DETECT_DIR}/modified_methods.txt"; do
@@ -91,13 +91,13 @@ if [[ $# -ge 2 ]]; then
     # Direct: java_file + method
     JAVA_FILE="$1"
     METHOD="$2"
-    source "$(dirname "$0")/lib/bench_naming.sh"   # matrix_rows
+    source "$(dirname "$0")/../lib/bench_naming.sh"   # matrix_rows
 else
     # FQN: com.pipeline.demo.Calculator.add(int,String), also with a nested class
     # (com.pipeline.demo.Calculator$Op.apply(int)) or a constructor (...Calculator.<init>(int)).
     # split_method_entry (lib/bench_naming.sh) finds the source file and the method id the
     # matrix uses; erased parameter types never contain a ".", so the split is unambiguous.
-    source "$(dirname "$0")/lib/bench_naming.sh"
+    source "$(dirname "$0")/../lib/bench_naming.sh"
     PARSED="$(split_method_entry "$1")"
     METHOD="${PARSED#*|}"
     JAVA_FILE="${SUT_SRC_ROOT}/${PARSED%%|*}.java"

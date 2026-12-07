@@ -1,5 +1,5 @@
 #!/bin/bash
-# ci_stage_results.sh save|restore: save the SUT state to the fork's results branch, restore it on the next run.
+# stage_results.sh save|restore: save the SUT state to the fork's results branch, restore it on the next run.
 cd "$(dirname "$0")/../.." || exit 1
 source scripts/tests/lib_assert.sh
 N=zz-ci-results
@@ -8,7 +8,7 @@ TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP" "runs/$N"; }
 trap cleanup EXIT
 R="$TMP/fork.git"; git init -q --bare "$R"
-run() { SUT_NAME=$N RESULTS_REMOTE="$R" bash scripts/ci_stage_results.sh "$@" 2>&1; }
+run() { SUT_NAME=$N RESULTS_REMOTE="$R" bash scripts/ci/stage_results.sh "$@" 2>&1; }
 
 out="$(run restore)"; rc=$?
 assert_eq 0 "$rc" "restore with no branch yet is not an error"

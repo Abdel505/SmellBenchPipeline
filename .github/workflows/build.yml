@@ -158,14 +158,14 @@ jobs:
 
       # Exports SUT_* to later steps and clones the SUT (depth 2: detect diffs HEAD~1..HEAD).
       - name: Load SUT config + clone SUT
-        run: bash scripts/ci_load_sut.sh
+        run: bash scripts/ci/load_sut.sh
         env:
           SUT_BASE_REF: ${{ inputs.base_ref || '' }}   # optional old commit (= compare <new> <old>)
 
       # Option A: the baseline, matrix and benchmarks live on the fork's results branch.
       - name: Restore state from the SUT fork
         if: env.SUT_REPO != ''
-        run: bash scripts/ci_stage_results.sh restore
+        run: bash scripts/ci/stage_results.sh restore
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -190,10 +190,10 @@ jobs:
       - name: Detect changed methods
         run: |
           if [[ -n "${SUT_BASE_SHA:-}" ]]; then export AST_BASE_REV="${SUT_BASE_SHA}"; fi
-          bash scripts/detect_changed_methods.sh
+          bash scripts/pipeline/detect_changed_methods.sh
 
       - name: Collect applicability targets
-        run: bash scripts/collect_applicability_targets.sh
+        run: bash scripts/pipeline/collect_applicability_targets.sh
         env:
           METHOD_SCOPE: ${{ inputs.method_scope || 'both' }}
 
@@ -208,11 +208,11 @@ jobs:
           MAX_TEMPLATES: ${{ inputs.max_templates || '2' }}
 
       - name: Filter smelly methods
-        run: bash scripts/filter_methods_2.sh
+        run: bash scripts/pipeline/filter_methods.sh
 
       # Restores runs/<sut>/benchmarks/ into the SUT, generates new ones, saves them back there.
       - name: Update coverage matrix (generate benchmarks)
-        run: bash scripts/update_coverage_matrix.sh
+        run: bash scripts/pipeline/update_coverage_matrix.sh
         env:
           # The same LLM settings as the smell check; generate_benchmark.sh uses them for
           # Chat2Benchmark.
@@ -252,12 +252,12 @@ jobs:
           fetch-depth: 0
 
       - name: Load SUT config + clone SUT
-        run: bash scripts/ci_load_sut.sh
+        run: bash scripts/ci/load_sut.sh
 
       # Before the artifact download: keeps older 4-reports/; job 1's files then overwrite the rest.
       - name: Restore state from the SUT fork
         if: env.SUT_REPO != ''
-        run: bash scripts/ci_stage_results.sh restore
+        run: bash scripts/ci/stage_results.sh restore
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -348,14 +348,14 @@ jobs:
 
       # Only the benchmarks of the methods this commit changed (added or modified, new or
       # already in the matrix); unchanged methods keep their stored results. Never an empty
-      # filter: that would make run-benchmarks.sh fall back to ALL the SUT's benchmarks.
+      # filter: that would make run_benchmarks.sh fall back to ALL the SUT's benchmarks.
       - name: Run JMH benchmarks (methods changed in this commit)
         run: |
           source scripts/lib/log.sh
           count() { [[ -f "$1" ]] || { echo 0; return; }; grep -c . "$1" || true; }
           N_CHANGED=$(( $(count "$SUT_DETECT_DIR/added_methods.txt") + $(count "$SUT_DETECT_DIR/modified_methods.txt") ))
           N_SMELLY=$(count "$SUT_SMELLS_DIR/smelly_methods.txt")
-          BENCHES="$(bash scripts/lookup_benchmark.sh --changed 2>/dev/null || true)"
+          BENCHES="$(bash scripts/pipeline/lookup_benchmark.sh --changed 2>/dev/null || true)"
           if [[ -z "$BENCHES" ]]; then
             REF="${SUT_REF:-HEAD}"
             log_ok "no microbenchmark to run for ${REF:0:9} — no changed method has a microbenchmark (${N_CHANGED} changed · ${N_SMELLY} smelly)"
@@ -363,14 +363,14 @@ jobs:
           fi
           log_info "microbenchmarks of the changed methods (${N_CHANGED} changed · ${N_SMELLY} smelly):"
           while IFS= read -r b; do log_info "  $b"; done <<< "$BENCHES"
-          # AMBER mode fixes warmup/measurement itself; run-benchmarks.sh refuses these if set.
+          # AMBER mode fixes warmup/measurement itself; run_benchmarks.sh refuses these if set.
           if [[ "$RUN_AMBER" == 1 ]]; then
             unset JMH_WARMUP_ITER JMH_WARMUP_TIME JMH_MEASURE_ITER JMH_MEASURE_TIME
             log_info "mode: AMBER (model ${AMBER_MODEL})"
           fi
-          # Same "A|B" filter format run-benchmarks.sh builds from the matrix (its config
+          # Same "A|B" filter format run_benchmarks.sh builds from the matrix (its config
           # guard splits it on "|").
-          bash scripts/run-benchmarks.sh "$(paste -sd'|' <<< "$BENCHES")"
+          bash scripts/pipeline/run_benchmarks.sh "$(paste -sd'|' <<< "$BENCHES")"
         env:
           RUN_AMBER: ${{ inputs.run_amber == '1' && '1' || '0' }}
           AMBER_MODEL: ${{ inputs.amber_model || 'oscnn' }}
@@ -399,7 +399,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           # State + reports, so results are browsable on GitHub (never "git add .").
-          bash scripts/ci_stage_results.sh   # only paths that exist (a new SUT has none yet)
+          bash scripts/ci/stage_results.sh   # only paths that exist (a new SUT has none yet)
           git diff --cached --quiet || \
             git commit -m "chore: update ${SUT_NAME} benchmark results [skip ci]"
           git push origin HEAD:${{ github.ref_name }}
@@ -407,7 +407,7 @@ jobs:
       # Option A: the fork's token cannot push to the pipeline repo; save to the fork's results branch.
       - name: Save results to the SUT fork
         if: env.SUT_REPO != ''
-        run: bash scripts/ci_stage_results.sh save
+        run: bash scripts/ci/stage_results.sh save
         env:
           GH_TOKEN: ${{ github.token }}
 

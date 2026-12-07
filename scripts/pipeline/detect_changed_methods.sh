@@ -1,5 +1,5 @@
 #!/bin/bash
-#: Usage: bash scripts/detect_changed_methods.sh            (shortcut: detect)
+#: Usage: bash scripts/pipeline/detect_changed_methods.sh            (shortcut: detect)
 #: Diffs the SUT's HEAD~1..HEAD (or AST_BASE_REV..HEAD) and lists changed methods ->
 #: Two chosen commits: compare <new> <old>  (= go <new> + AST_BASE_REV=<old> detect + collect)
 #:   runs/<sut>/1-detect/{added,modified,deleted}_methods.txt
@@ -14,15 +14,15 @@
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # SUT configuration (SUT_GIT_DIR, SUT_SRC_FILTER, SUT_SRC_STRIP, SUT_SRC_ROOT) from suts/<name>.env.
-source "$(dirname "$0")/lib/sut_config.sh"
+source "$(dirname "$0")/../lib/sut_config.sh"
 load_sut || exit 1
-source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
+source "$(dirname "$0")/../lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 mkdir -p "${SUT_DETECT_DIR}" "${SUT_LOG_DIR}"
 
 log_head "detect · ${SUT_NAME} · ${AST_BASE_REV:-HEAD~1}..HEAD"

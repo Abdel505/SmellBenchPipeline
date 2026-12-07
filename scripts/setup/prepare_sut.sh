@@ -1,7 +1,7 @@
 #!/bin/bash
-#: Usage: [SUT=<name>] bash scripts/prepare_sut.sh [--undo]   (shortcut: prepare)
+#: Usage: [SUT=<name>] bash scripts/setup/prepare_sut.sh [--undo]   (shortcut: prepare)
 #: Makes a cloned SUT able to compile generated JMH benchmarks. Safe to run again (no-op).
-#: Run automatically by addsut, ci_load_sut.sh and go/latest; run it by hand after a manual checkout.
+#: Run automatically by addsut, load_sut.sh and go/latest; run it by hand after a manual checkout.
 #:
 #: What it does (only where missing):
 #:   1. Build wrapper  : Maven SUT without mvnw/mvnw.cmd -> copies tools/maven-wrapper/ in
@@ -19,7 +19,7 @@
 #:   prepare --undo              # remove the edits (wrapper files added by prepare too)
 set -euo pipefail
 
-source "$(dirname "$0")/lib/help.sh"
+source "$(dirname "$0")/../lib/help.sh"
 maybe_show_help "${1:-}"
 
 UNDO=0
@@ -30,9 +30,9 @@ case "${1:-}" in
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
+source "${SCRIPT_DIR}/../lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-source "${SCRIPT_DIR}/lib/sut_config.sh"
+source "${SCRIPT_DIR}/../lib/sut_config.sh"
 load_sut || exit 1
 
 [[ -d "${SUT_GIT_DIR}/.git" ]] || { log_err "$(rel "${SUT_GIT_DIR}") is not cloned"; exit 1; }
@@ -88,7 +88,7 @@ ensure_wrapper() {
 
 # prepare_py <args> — runs lib/prepare_sut.py, its "[prepare_sut] ..." lines as info lines.
 prepare_py() {
-  "$PY" "${SCRIPT_DIR}/lib/prepare_sut.py" "$@" | while IFS= read -r l; do log_info "${l#\[prepare_sut\] }"; done
+  "$PY" "${SCRIPT_DIR}/../lib/prepare_sut.py" "$@" | while IFS= read -r l; do log_info "${l#\[prepare_sut\] }"; done
 }
 
 if (( UNDO )); then
