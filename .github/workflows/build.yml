@@ -125,7 +125,7 @@ on:
         type: string
         default: Secrets
 
-# One pipeline run per branch and SUT at a time (both jobs write data/<sut>/ and push).
+# One pipeline run per branch and SUT at a time (both jobs write runs/<sut>/ and push).
 concurrency:
   group: pipeline-${{ github.ref }}-${{ inputs.sut || 'raphw/byte-buddy' }}
   cancel-in-progress: false
@@ -210,7 +210,7 @@ jobs:
       - name: Filter smelly methods
         run: bash scripts/filter_methods_2.sh
 
-      # Restores benchmarks/ into the SUT, generates new ones, saves them back to benchmarks/.
+      # Restores runs/<sut>/benchmarks/ into the SUT, generates new ones, saves them back there.
       - name: Update coverage matrix (generate benchmarks)
         run: bash scripts/update_coverage_matrix.sh
         env:
@@ -221,15 +221,16 @@ jobs:
           LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL }}
 
       # Jobs run on separate machines: hand the results to job 2.
+      # One search path, so the artifact root is runs/<sut>/ (job 2 downloads it back there);
+      # reports come from job 2's own restore, the raw JMH result is not state.
       - name: Upload pipeline state
         uses: actions/upload-artifact@v4
         with:
           name: pipeline-state
           path: |
-            pipeline-output/${{ env.SUT_NAME }}/
-            data/${{ env.SUT_NAME }}/coverage-matrix.csv
-            data/${{ env.SUT_NAME }}/best-result.json
-            benchmarks/${{ env.SUT_NAME }}/
+            runs/${{ env.SUT_NAME }}/
+            !runs/${{ env.SUT_NAME }}/4-reports/
+            !runs/${{ env.SUT_NAME }}/state/jmh-result.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -253,7 +254,7 @@ jobs:
       - name: Load SUT config + clone SUT
         run: bash scripts/ci_load_sut.sh
 
-      # Before the artifact download: keeps older bench-reports; job 1's files then overwrite the rest.
+      # Before the artifact download: keeps older 4-reports/; job 1's files then overwrite the rest.
       - name: Restore state from the SUT fork
         if: env.SUT_REPO != ''
         run: bash scripts/ci_stage_results.sh restore
@@ -343,7 +344,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: pipeline-state
-          path: .
+          path: runs/${{ env.SUT_NAME }}
 
       # Only the benchmarks of the methods this commit changed (added or modified, new or
       # already in the matrix); unchanged methods keep their stored results. Never an empty
@@ -351,10 +352,9 @@ jobs:
       - name: Run JMH benchmarks (methods changed in this commit)
         run: |
           source scripts/lib/log.sh
-          OUT="pipeline-output/${SUT_NAME}"
           count() { [[ -f "$1" ]] || { echo 0; return; }; grep -c . "$1" || true; }
-          N_CHANGED=$(( $(count "$OUT/added_methods.txt") + $(count "$OUT/modified_methods.txt") ))
-          N_SMELLY=$(count "$OUT/smelly_methods.txt")
+          N_CHANGED=$(( $(count "$SUT_DETECT_DIR/added_methods.txt") + $(count "$SUT_DETECT_DIR/modified_methods.txt") ))
+          N_SMELLY=$(count "$SUT_SMELLS_DIR/smelly_methods.txt")
           BENCHES="$(bash scripts/lookup_benchmark.sh --changed 2>/dev/null || true)"
           if [[ -z "$BENCHES" ]]; then
             REF="${SUT_REF:-HEAD}"
@@ -417,7 +417,7 @@ jobs:
         with:
           name: benchmark-results-${{ env.SUT_SLUG }}-${{ github.sha }}
           path: |
-            data/${{ env.SUT_NAME }}/jmh-result.json
-            data/${{ env.SUT_NAME }}/best-result.json
-            bench-reports/${{ env.SUT_NAME }}/
+            runs/${{ env.SUT_NAME }}/state/jmh-result.json
+            runs/${{ env.SUT_NAME }}/state/best-result.json
+            runs/${{ env.SUT_NAME }}/4-reports/
           retention-days: 30

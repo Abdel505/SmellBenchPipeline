@@ -6,10 +6,10 @@ unset SUT SUT_NAME SUT_GIT_DIR SUT_SRC_ROOT SUT_SRC_FILTER SUT_SRC_STRIP
 
 NAME=zz-test-t7
 TMP="$(mktemp -d)"
-# detect/collect write only into pipeline-output/<sut>/, so the real SUTs' outputs are never touched.
+# detect/collect write only into runs/<sut>/, so the real SUTs' outputs are never touched.
 # Snapshot the other SUTs' folders to prove it.
-before="$(find pipeline-output -path "pipeline-output/${NAME}" -prune -o -type f -print 2>/dev/null | sort | xargs -r md5sum 2>/dev/null)"
-trap 'rm -rf "$TMP" "pipeline-output/${NAME}" "sut/${NAME}" "suts/${NAME}.env" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"' EXIT
+before="$(find runs -path "runs/${NAME}" -prune -o -type f -print 2>/dev/null | sort | xargs -r md5sum 2>/dev/null)"
+trap 'rm -rf "$TMP" "runs/${NAME}" "sut/${NAME}" "suts/${NAME}.env"' EXIT
 mkdir -p "sut/${NAME}/core/src/main/java/org/acme"
 printf '%s\n' 'package org.acme;' 'public class App {' '    public int twice(int a) { return a * 2; }' '}' \
   > "sut/${NAME}/core/src/main/java/org/acme/App.java"
@@ -23,10 +23,10 @@ assert_contains "$out" "/sut/${NAME}" "detect uses the selected SUT"
 
 echo "org/acme/App.twice(int)" > "$TMP/added.txt"; : > "$TMP/modified.txt"; : > "$TMP/deleted.txt"
 SUT=${NAME} METHOD_SCOPE=both bash scripts/collect_applicability_targets.sh "$TMP/added.txt" "$TMP/modified.txt" "$TMP/deleted.txt" >/dev/null 2>&1
-assert_contains "$(cat pipeline-output/${NAME}/applicability-targets.json 2>/dev/null)" "return a * 2" "collect writes into pipeline-output/<sut>/"
-assert_eq yes "$([[ -f pipeline-output/${NAME}/changed_files.txt ]] && echo yes)" "detect writes into pipeline-output/<sut>/"
-after="$(find pipeline-output -path "pipeline-output/${NAME}" -prune -o -type f -print 2>/dev/null | sort | xargs -r md5sum 2>/dev/null)"
-assert_eq "$before" "$after" "other SUTs' pipeline-output untouched"
+assert_contains "$(cat runs/${NAME}/1-detect/applicability-targets.json 2>/dev/null)" "return a * 2" "collect writes into runs/<sut>/1-detect/"
+assert_eq yes "$([[ -f runs/${NAME}/1-detect/changed_files.txt ]] && echo yes)" "detect writes into runs/<sut>/1-detect/"
+after="$(find runs -path "runs/${NAME}" -prune -o -type f -print 2>/dev/null | sort | xargs -r md5sum 2>/dev/null)"
+assert_eq "$before" "$after" "other SUTs' outputs untouched"
 
 # AST_BASE_REV also picks the old commit of the changed-file list (compare <new> <old>).
 # History: c1 = App.java, c2 = + Foo.java, c3 = README only (HEAD).
@@ -37,8 +37,8 @@ echo 'package org.acme; public class Foo { int one() { return 1; } }' > "$S/core
 echo readme > "$S/README"; "${G[@]}" add -A; "${G[@]}" commit -qm c3
 
 SUT=${NAME} bash scripts/detect_changed_methods.sh >/dev/null 2>&1
-assert_eq "" "$(cat pipeline-output/${NAME}/changed_files.txt)" "default HEAD~1..HEAD: README-only commit, no Java files"
+assert_eq "" "$(cat runs/${NAME}/1-detect/changed_files.txt)" "default HEAD~1..HEAD: README-only commit, no Java files"
 SUT=${NAME} AST_BASE_REV="$C1" bash scripts/detect_changed_methods.sh >/dev/null 2>&1
-assert_contains "$(cat pipeline-output/${NAME}/changed_files.txt)" "org/acme/Foo.java" "AST_BASE_REV=c1: c1..HEAD lists Foo.java"
+assert_contains "$(cat runs/${NAME}/1-detect/changed_files.txt)" "org/acme/Foo.java" "AST_BASE_REV=c1: c1..HEAD lists Foo.java"
 
 finish

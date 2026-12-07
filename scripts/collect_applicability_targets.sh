@@ -1,6 +1,6 @@
 #!/bin/bash
 #: Usage: bash scripts/collect_applicability_targets.sh [added.txt] [modified.txt] [deleted.txt]   (shortcut: collect)
-#: Extracts the source of each added/modified method -> pipeline-output/<sut>/applicability-targets.json
+#: Extracts the source of each added/modified method -> runs/<sut>/1-detect/applicability-targets.json
 #:
 #: Run from SmellBenchPipeline/ after:  source sut.env   (else every method is skipped)
 #:
@@ -10,7 +10,7 @@
 #:   METHOD_SCOPE=added bash scripts/collect_applicability_targets.sh            # added only
 #:   bash scripts/collect_applicability_targets.sh <added.txt> <modified.txt>    # custom input files
 #:
-#: Defaults: inputs pipeline-output/<sut>/{added,modified,deleted}_methods.txt, METHOD_SCOPE=both
+#: Defaults: inputs runs/<sut>/1-detect/{added,modified,deleted}_methods.txt, METHOD_SCOPE=both
 #:
 #: Shortcut (after source sut.env): collect [args]   e.g. collect -h, METHOD_SCOPE=modified collect
 set -euo pipefail
@@ -26,7 +26,7 @@ source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug
 
 # collect_applicability_targets.sh
 # Reads added/modified_methods.txt, loads full Java source per method,
-# and produces pipeline-output/<sut>/applicability-targets.json for smell_applicability_checker.py.
+# and produces runs/<sut>/1-detect/applicability-targets.json for smell_applicability_checker.py.
 #
 # Input format (per line, from ast-generator.jar):
 #   com/pipeline/demo/StringUtils.join(String,Object[])       method (varargs/arrays as [])
@@ -35,7 +35,7 @@ source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug
 # Each member is looked up in its own class, by parameter types. A member that is
 # not found, or has no body (abstract/interface), is skipped with a warning; the
 # whole file is never sent in its place.
-# Output: pipeline-output/<sut>/applicability-targets.json, keyed by source file,
+# Output: runs/<sut>/1-detect/applicability-targets.json, keyed by source file,
 # method ids as in split_method_entry (scripts/lib/bench_naming.sh): "get(String)" →
 # "Cache.get(String)" for the nested one, "<init>(int)" for the constructor.
 #
@@ -43,14 +43,14 @@ source "$(dirname "$0")/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug
 # lists feed the pipeline. Deleted methods are not affected (handled by
 # update_coverage_matrix.sh regardless of scope).
 
-ADDED_FILE="${1:-${SUT_OUTPUT_DIR}/added_methods.txt}"
-MODIFIED_FILE="${2:-${SUT_OUTPUT_DIR}/modified_methods.txt}"
-DELETED_FILE="${3:-${SUT_OUTPUT_DIR}/deleted_methods.txt}"
-OUTPUT_FILE="${SUT_OUTPUT_DIR}/applicability-targets.json"
+ADDED_FILE="${1:-${SUT_DETECT_DIR}/added_methods.txt}"
+MODIFIED_FILE="${2:-${SUT_DETECT_DIR}/modified_methods.txt}"
+DELETED_FILE="${3:-${SUT_DETECT_DIR}/deleted_methods.txt}"
+OUTPUT_FILE="${SUT_DETECT_DIR}/applicability-targets.json"
 METHOD_SCOPE="${METHOD_SCOPE:-both}"
 
-COLLECT_LOG="${SUT_OUTPUT_DIR}/collect.log"
-mkdir -p "${SUT_OUTPUT_DIR}"
+COLLECT_LOG="${SUT_LOG_DIR}/collect.log"
+mkdir -p "${SUT_DETECT_DIR}" "${SUT_LOG_DIR}"
 
 # show_python_output — the extractor's per-method lines go to collect.log; only its
 # warnings reach the screen (paths shortened).
@@ -435,7 +435,7 @@ for entry in entries:
         else:
             print(f"  [DUP] {java_file} :: {method} already registered", flush=True)
 
-output_path = os.path.join(os.environ["SUT_OUTPUT_DIR"], "applicability-targets.json")   # exported by load_sut
+output_path = os.path.join(os.environ["SUT_DETECT_DIR"], "applicability-targets.json")   # exported by load_sut
 os.makedirs(os.path.dirname(output_path), exist_ok=True)
 with open(output_path, "w", encoding="utf-8") as f:
     json.dump(result, f, indent=2)

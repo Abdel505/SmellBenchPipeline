@@ -14,10 +14,14 @@ source scripts/lib/sut_config.sh
   assert_eq 'byte-buddy-dep/src/main/java.*\.java$' "$SUT_SRC_FILTER" "SUT_SRC_FILTER"
   assert_contains "$SUT_GIT_DIR" "/sut/raphw/byte-buddy" "SUT_GIT_DIR"
   assert_contains "$SUT_SRC_ROOT" "/sut/raphw/byte-buddy/byte-buddy-dep/src/main/java" "SUT_SRC_ROOT"
-  assert_contains "$SUT_DATA_DIR" "/data/raphw/byte-buddy" "SUT_DATA_DIR"
-  assert_contains "$SUT_BENCH_STORE" "/benchmarks/raphw/byte-buddy" "SUT_BENCH_STORE"
-  assert_contains "$SUT_REPORTS_DIR" "/bench-reports/raphw/byte-buddy" "SUT_REPORTS_DIR"
-  assert_contains "$SUT_OUTPUT_DIR" "/pipeline-output/raphw/byte-buddy" "SUT_OUTPUT_DIR"
+  assert_contains "$SUT_RUN_DIR" "/runs/raphw/byte-buddy" "SUT_RUN_DIR"
+  assert_contains "$SUT_DATA_DIR" "/runs/raphw/byte-buddy/state" "SUT_DATA_DIR"
+  assert_contains "$SUT_BENCH_STORE" "/runs/raphw/byte-buddy/benchmarks" "SUT_BENCH_STORE"
+  assert_contains "$SUT_DETECT_DIR" "/runs/raphw/byte-buddy/1-detect" "SUT_DETECT_DIR"
+  assert_contains "$SUT_SMELLS_DIR" "/runs/raphw/byte-buddy/2-smells" "SUT_SMELLS_DIR"
+  assert_contains "$SUT_GEN_DIR" "/runs/raphw/byte-buddy/3-generate" "SUT_GEN_DIR"
+  assert_contains "$SUT_REPORTS_DIR" "/runs/raphw/byte-buddy/4-reports" "SUT_REPORTS_DIR"
+  assert_contains "$SUT_LOG_DIR" "/runs/raphw/byte-buddy/logs" "SUT_LOG_DIR"
   assert_eq byte-buddy-benchmark "$SUT_BENCH_MODULE" "SUT_BENCH_MODULE"
   finish ) || exit 1
 
@@ -37,7 +41,7 @@ source scripts/lib/sut_config.sh
   assert_contains "$out" "ambiguous" "ambiguous message"
   assert_contains "$out" "zz-own1/zz-dup" "lists the candidates"
   load_sut zz-own2/zz-dup 2>/dev/null; assert_eq zz-own2/zz-dup "$SUT_NAME" "owner/repo picks one"
-  assert_contains "$SUT_DATA_DIR" "/data/zz-own2/zz-dup" "data dir nests owner/repo"
+  assert_contains "$SUT_DATA_DIR" "/runs/zz-own2/zz-dup/state" "data dir nests owner/repo"
   finish ) || exit 1
 
 # Unknown name -> exit 1 with a clear message, nothing exported.
@@ -48,7 +52,7 @@ source scripts/lib/sut_config.sh
   assert_contains "$out" "byte-buddy" "lists available SUTs"
   finish ) || exit 1
 
-# Copied config whose SUT_NAME wasn't edited: the file name wins, data goes to data/<file name>/.
+# Copied config whose SUT_NAME wasn't edited: the file name wins, data goes to runs/<file name>/.
 # Switching SUTs in one shell: values the new config leaves out are cleared, not inherited.
 ( unset SUT SUT_NAME
   trap 'rm -f suts/zz-copy.env suts/zz-bare.env' EXIT
@@ -57,7 +61,7 @@ source scripts/lib/sut_config.sh
 ' "SUT_BUILD_TOOL=none" > suts/zz-bare.env
   load_sut zz-copy 2>/dev/null
   assert_eq zz-copy "$SUT_NAME" "file name wins over SUT_NAME inside the file"
-  assert_contains "$SUT_DATA_DIR" "/data/zz-copy" "data dir follows the file name"
+  assert_contains "$SUT_DATA_DIR" "/runs/zz-copy/state" "data dir follows the file name"
   load_sut raphw/byte-buddy 2>/dev/null; load_sut zz-bare 2>/dev/null
   assert_eq "" "$SUT_REPO_URL" "SUT_REPO_URL not inherited from previous SUT"
   assert_eq "" "$SUT_BRANCH" "SUT_BRANCH not inherited from previous SUT"

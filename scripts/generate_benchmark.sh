@@ -4,7 +4,7 @@
 #: method (1 generation + up to 5 fix-mode rounds), moves it from the production module's src/jmh/java to the
 #: SUT benchmark module (production class's package), then checks it: compile, method-target
 #: check and a short JMH run (-f 0 -i 1 -wi 0 -bm ss -foe true). Logs per method in
-#: pipeline-output/<sut>/generation-logs/<BenchClass>/, summary in pipeline-output/<sut>/riepilogo.json.
+#: runs/<sut>/3-generate/generation-logs/<BenchClass>/, summary in runs/<sut>/3-generate/riepilogo.json.
 #:
 #: Needs in .env: BENCH_API_KEY, BENCH_ENDPOINT (optional BENCH_MODEL); without them it uses
 #: LLM_API_KEY, LLM_ENDPOINT, LLM_MODEL (the smell check's settings)
@@ -212,7 +212,7 @@ printf '{ "%s": ["%s"] }\n' "$SOURCE_FILE_WIN" "$METHOD_LABEL" > "$INPUT_JSON"
 source "${ROOT_DIR}/scripts/lib/benchmark_validation.sh"
 
 # --- Logs (Flink notes) ---
-# Per method, in pipeline-output/<sut>/generation-logs/<BenchClass>/ (outside the
+# Per method, in runs/<sut>/3-generate/generation-logs/<BenchClass>/ (outside the
 # Maven module, so never compiled), fresh for each run:
 #   original.java                  the benchmark exactly as v3 generated it
 #   check<N>.java                  the version checked in round N (after fix N, if N > 0)
@@ -220,12 +220,12 @@ source "${ROOT_DIR}/scripts/lib/benchmark_validation.sh"
 #   check<N>_compile.log / check<N>_jmh.log   the full build / short JMH run output
 #   v3_generate.log, v3_fix<N>.log Chat2Benchmark's own output (e.g. a crash)
 #   final.java                     the benchmark that passed
-# One entry per benchmark goes into pipeline-output/<sut>/riepilogo.json.
+# One entry per benchmark goes into runs/<sut>/3-generate/riepilogo.json.
 # A benchmark that still fails at the end is also copied to rejected-benchmarks/.
-LOG_DIR="${SUT_OUTPUT_DIR}/generation-logs/${BENCH_CLASS}"
+LOG_DIR="${SUT_GEN_DIR}/generation-logs/${BENCH_CLASS}"
 rm -rf "$LOG_DIR" && mkdir -p "$LOG_DIR"
-REJECTED_DIR="${SUT_OUTPUT_DIR}/rejected-benchmarks"
-SUMMARY_FILE="${SUT_OUTPUT_DIR}/riepilogo.json"
+REJECTED_DIR="${SUT_GEN_DIR}/rejected-benchmarks"
+SUMMARY_FILE="${SUT_GEN_DIR}/riepilogo.json"
 CHECKS=()          # "<round>:<result>" for every check, e.g. "0:compile" "1:pass"
 SUMMARY_DONE=""
 
@@ -471,7 +471,7 @@ for ((fix = 0; ; fix++)); do
     cp -f "$TARGET" "${LOG_DIR}/final.java"
     log_ok "SUCCESS after ${fix} fix(es) ($(fmt_secs $((SECONDS - GEN_START)))) → $(rel "$TARGET")"
     write_summary SUCCESS
-    bench_store_push   # keep benchmarks/ in sync (also for standalone genbench runs)
+    bench_store_push   # keep runs/<sut>/benchmarks/ in sync (also for standalone genbench runs)
     exit 0
   fi
   CHECKS+=("${fix}:${CHECK_KIND}")

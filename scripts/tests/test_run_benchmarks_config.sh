@@ -6,7 +6,7 @@ unset SUT SUT_NAME
 
 # Temporary fake SUT: no build (SUT_BUILD_TOOL=none), classes dir that doesn't exist.
 NAME=zz-test-t3
-trap 'rm -rf "sut/${NAME}" "suts/${NAME}.env" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"' EXIT
+trap 'rm -rf "sut/${NAME}" "suts/${NAME}.env" "runs/${NAME}"' EXIT
 mkdir -p "sut/${NAME}/bench/src/main/java"
 cat > "suts/${NAME}.env" <<CFG
 SUT_NAME=${NAME}

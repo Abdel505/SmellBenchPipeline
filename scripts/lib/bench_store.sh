@@ -1,7 +1,7 @@
 #!/bin/bash
 # scripts/lib/bench_store.sh — durable copy of generated benchmarks.
 # Generated benchmarks are untracked in the SUT checkout (a fresh clone, e.g. in CI, has none),
-# so the pipeline repo keeps them in benchmarks/<sut>/ (SUT_BENCH_STORE), with the same package layout.
+# so the pipeline repo keeps them in runs/<sut>/benchmarks/ (SUT_BENCH_STORE), with the same package layout.
 # Not meant to be executed directly: `source` it.
 
 _BS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,7 +17,7 @@ bench_store_pull() {
   [[ -d "$BENCH_STORE" ]] || return 0
   mkdir -p "${_BS_SUT}/${_BS_SRC}"
   cp -R "${BENCH_STORE}/." "${_BS_SUT}/${_BS_SRC}/"
-  log_info "bench store: Restored $(find "$BENCH_STORE" -name '*.java' | wc -l | tr -d ' ') file(s) from benchmarks/${SUT_NAME}"
+  log_info "bench store: Restored $(find "$BENCH_STORE" -name '*.java' | wc -l | tr -d ' ') file(s) from runs/${SUT_NAME}/benchmarks"
 }
 
 # SUT -> store: mirror every generated file (= untracked .java in the SUT's benchmark module),
@@ -37,5 +37,5 @@ bench_store_push() {
     mkdir -p "${BENCH_STORE}/$(dirname "$rel")"
     cp "${_BS_SUT}/${f}" "${BENCH_STORE}/${rel}"
   done <<< "$files"
-  log_info "bench store: Saved $(wc -l <<< "$files" | tr -d ' ') file(s) to benchmarks/${SUT_NAME}"
+  log_info "bench store: Saved $(wc -l <<< "$files" | tr -d ' ') file(s) to runs/${SUT_NAME}/benchmarks"
 }

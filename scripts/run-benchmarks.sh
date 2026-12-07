@@ -1,7 +1,7 @@
 #!/bin/bash
 #: Usage: bash scripts/run-benchmarks.sh [jmh_regex]                   (shortcut: runbench)
-#: Builds SUT + benchmarks, runs JMH, compares vs data/best-result.json, writes a dashboard.
-#: No regex = all benchmarks in data/coverage-matrix.csv.
+#: Builds SUT + benchmarks, runs JMH, compares vs runs/<sut>/state/best-result.json, writes a dashboard.
+#: No regex = all benchmarks in runs/<sut>/state/coverage-matrix.csv.
 #:
 #: Commands:
 #:   RUN_AMBER=0 runbench                                            # all matrix benchmarks, plain JMH
@@ -23,7 +23,7 @@ source "$(dirname "$0")/lib/help.sh"
 maybe_show_help "${1:-}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# SUT paths + per-SUT data/report folders come from suts/<name>.env.
+# SUT paths + the per-SUT folders under runs/<sut>/ come from suts/<name>.env.
 source "$(dirname "$0")/lib/sut_config.sh"
 load_sut || exit 1
 BENCH_REPORTS="${SUT_REPORTS_DIR}"
@@ -34,9 +34,9 @@ export RUN_AMBER="${RUN_AMBER:-1}"
 
 # --- Screen log (lib/log.sh) ---
 # One short line per step; the noisy output (Maven, javac, JMH, dashboard) goes to
-# build/run-logs/<sut>/<step>.log (replaced every run). LOG_LEVEL=debug|quiet, NO_COLOR=1.
+# runs/<sut>/logs/<step>.log (replaced every run). LOG_LEVEL=debug|quiet, NO_COLOR=1.
 source "$(dirname "$0")/lib/log.sh"
-RUN_LOG_DIR="${ROOT_DIR}/build/run-logs/${SUT_NAME}"
+RUN_LOG_DIR="${SUT_LOG_DIR}"
 mkdir -p "${RUN_LOG_DIR}"
 RUN_START=$SECONDS
 
@@ -112,7 +112,7 @@ ENV_INCLUDE="${AMBER_INCLUDE:-}"
 # Example: RUN_AMBER=1 bash scripts/run-benchmarks.sh CalculatorBenchmark_buildMultiples
 #
 # No-arg case: instead of leaving the filter empty (which JMH treats as "run everything"),
-# default to only the benchmarks tracked in data/coverage-matrix.csv. See
+# default to only the benchmarks tracked in runs/<sut>/state/coverage-matrix.csv. See
 # Docs/SmellBenchPipline_docs/coverage-matrix-default-filter-tasks.md.
 AMBER_INCLUDE_LABEL=""
 if [[ -n "${FILTER_ARG}" || -n "${ENV_INCLUDE}" ]]; then
@@ -252,7 +252,7 @@ cfg_fail() { log_err "$1 not found: $2 (check suts/${SUT_NAME}.env)"; exit 1; }
 [[ -d "${SUT_DIR}" ]] || cfg_fail SUT_GIT_DIR "${SUT_DIR}"
 [[ -d "${SUT_DIR}/${SUT_BENCH_MODULE}" ]] || cfg_fail SUT_BENCH_MODULE "${SUT_DIR}/${SUT_BENCH_MODULE}"
 
-# 0) Restore generated benchmarks from benchmarks/<sut>/ (a fresh SUT clone, e.g. CI, has none).
+# 0) Restore generated benchmarks from runs/<sut>/benchmarks/ (a fresh SUT clone, e.g. CI, has none).
 source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 bench_store_pull
 

@@ -7,8 +7,8 @@ unset SUT SUT_NAME
 
 TMP="$(mktemp -d)"
 NAMES=(zz-acme/zz-acme-single zz-acme/zz-acme-multi zz-acme/zz-acme-gradle zz-acme/zz-acme-jpms zz-acme/zz-acme-space zz-acme/zz-acme-gnest)
-cleanup() { rm -rf "$TMP"; for n in "${NAMES[@]}"; do rm -rf "sut/$n" "suts/$n.env" "data/$n" "benchmarks/$n" "bench-reports/$n" "pipeline-output/$n"; done
-  rm -rf sut/zz-acme suts/zz-acme data/zz-acme benchmarks/zz-acme bench-reports/zz-acme pipeline-output/zz-acme; }
+cleanup() { rm -rf "$TMP"; for n in "${NAMES[@]}"; do rm -rf "sut/$n" "suts/$n.env" "runs/$n"; done
+  rm -rf sut/zz-acme suts/zz-acme runs/zz-acme; }
 trap cleanup EXIT
 
 # make_repo <name> <branch> <build file> <module dirs...>  ("." = root module)
@@ -29,7 +29,7 @@ assert_eq "" "$(cfg zz-acme/zz-acme-single SUT_MODULE)" "root module = empty SUT
 assert_eq trunk "$(cfg zz-acme/zz-acme-single SUT_BRANCH)" "default branch detected"
 assert_eq target/classes "$(cfg zz-acme/zz-acme-single SUT_CLASSES_DIR)" "maven classes dir"
 assert_eq org.acme.benchmark "$(cfg zz-acme/zz-acme-single SUT_BENCH_HELPER_PKG)" "helper package from top package"
-assert_eq yes "$([[ -d data/zz-acme/zz-acme-single && -d benchmarks/zz-acme/zz-acme-single && -d pipeline-output/zz-acme/zz-acme-single ]] && echo yes)" "per-SUT folders created"
+assert_eq yes "$([[ -d runs/zz-acme/zz-acme-single/state && -d runs/zz-acme/zz-acme-single/benchmarks ]] && echo yes)" "per-SUT folders created"
 assert_contains "$out" "SUT=zz-acme/zz-acme-single source sut.env" "prints the next step"
 
 out="$(bash scripts/add_sut.sh "$TMP/zz-acme/zz-acme-single" 2>&1)"; rc=$?

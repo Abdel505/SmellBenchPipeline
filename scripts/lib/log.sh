@@ -4,7 +4,7 @@
 # JMH, Chat2Benchmark, ...) goes to log files and only its tail is shown on failure.
 #   [12:00:01] ▶ header                         (bold cyan)
 #   [12:00:01]   info line                      (hidden with LOG_LEVEL=quiet)
-#   [12:00:01] build SUT (maven) ...... ok (41s)  → build/run-logs/.../build-sut.log
+#   [12:00:01] build SUT (maven) ...... ok (41s)  → runs/<sut>/logs/build-sut.log
 #   [12:00:42] check 1/6 .............. FAIL compile (39s)  → check0_compile.error.txt
 #   [12:01:30] ✔ done / ⚠ warning / ✖ error
 # LOG_LEVEL=quiet|normal|debug (debug also prints the tools' output on screen).

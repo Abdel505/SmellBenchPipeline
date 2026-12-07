@@ -22,7 +22,7 @@ MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
 
 # "net/x/Foo|run(int)" keys of the changed methods (the AST entry format, see bench_naming.sh).
 declare -A CHANGED=()
-for list in "${SUT_OUTPUT_DIR}/added_methods.txt" "${SUT_OUTPUT_DIR}/modified_methods.txt"; do
+for list in "${SUT_DETECT_DIR}/added_methods.txt" "${SUT_DETECT_DIR}/modified_methods.txt"; do
   [[ -f "$list" ]] || continue
   while IFS= read -r entry || [[ -n "$entry" ]]; do
     entry="${entry%$'\r'}"

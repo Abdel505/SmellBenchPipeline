@@ -1,7 +1,7 @@
 #!/bin/bash
 #: Usage: bash scripts/add_sut.sh <git-url> [name] [--module <dir>] [--force]   (shortcut: addsut)
 #: Clones a Java repo into sut/<owner>/<repo>, detects its settings and writes suts/<owner>/<repo>.env,
-#: plus empty data/<owner>/<repo>/, benchmarks/…, bench-reports/… and pipeline-output/… folders.
+#: plus an empty runs/<owner>/<repo>/ folder (state/, benchmarks/; the stage folders appear on the first run).
 #: The SUT name is owner/repo, taken from the URL (override: second argument, also owner/repo).
 #:
 #: Detected: build tool (pom.xml -> maven, build.gradle[.kts] -> gradle), default branch,
@@ -103,7 +103,7 @@ done
 HELPER_PKG="${pkg:+${pkg}.}benchmark"
 
 # --- Write config + per-SUT folders ---
-mkdir -p "$(dirname "$CFG")" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}" "pipeline-output/${NAME}"
+mkdir -p "$(dirname "$CFG")" "runs/${NAME}/state" "runs/${NAME}/benchmarks"
 # Every value is shell-quoted (printf %q), so spaces and shell characters (& # $ ...) survive sourcing.
 q() { printf %q "$1"; }
 {

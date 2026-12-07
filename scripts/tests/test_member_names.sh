@@ -7,7 +7,7 @@ unset SUT SUT_NAME SUT_GIT_DIR SUT_SRC_ROOT SUT_SRC_FILTER SUT_SRC_STRIP
 
 NAME=zz-test-names
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP" "pipeline-output/${NAME}" "sut/${NAME}" "suts/${NAME}.env" "data/${NAME}" "benchmarks/${NAME}" "bench-reports/${NAME}"' EXIT
+trap 'rm -rf "$TMP" "runs/${NAME}" "sut/${NAME}" "suts/${NAME}.env"' EXIT
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) winpath() { cygpath -m "$1"; } ;; *) winpath() { echo "$1"; } ;; esac
 
 # --- naming helpers (scripts/lib/bench_naming.sh) ---
@@ -99,7 +99,7 @@ printf '%s\n' 'org/acme/App.<init>(int)' 'org/acme/App.run(int)' 'org/acme/App$I
   'org/acme/App$Inner.noBody()' 'org/acme/App.missing()' > "$TMP/added.txt"
 : > "$TMP/modified.txt"; : > "$TMP/deleted.txt"
 out="$(SUT=${NAME} bash scripts/collect_applicability_targets.sh "$TMP/added.txt" "$TMP/modified.txt" "$TMP/deleted.txt" 2>&1)"
-json="pipeline-output/${NAME}/applicability-targets.json"
+json="runs/${NAME}/1-detect/applicability-targets.json"
 src() {   # <method id> → that method's snippet
   python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(next(iter(d.values()))['method_sources'].get(sys.argv[2],'<none>'))" "$json" "$1"
 }
@@ -119,14 +119,15 @@ assert_eq 8 "$(python -c "import json,sys; d=json.load(open(sys.argv[1],encoding
 assert_contains "$out" "not found" "collect: warns about the missing method"
 
 # --- filter: nested-class ids map back to the AST entry ---
-printf '%s\n' 'org/acme/App$Inner.run(int)' 'org/acme/App.<init>(int)' > "pipeline-output/${NAME}/added_methods.txt"
-: > "pipeline-output/${NAME}/modified_methods.txt"
+printf '%s\n' 'org/acme/App$Inner.run(int)' 'org/acme/App.<init>(int)' > "runs/${NAME}/1-detect/added_methods.txt"
+: > "runs/${NAME}/1-detect/modified_methods.txt"
 f="$(winpath "$PWD/sut/${NAME}/core/src/main/java/org/acme/App.java")"
+mkdir -p "runs/${NAME}/2-smells"   # the smells step creates it in a real run
 printf '[{"file_path":"%s","method_signature":"Inner.run(int)","applicable_families":["x"]},{"file_path":"%s","method_signature":"<init>(int)","applicable_families":[]}]' "$f" "$f" \
-  > "pipeline-output/${NAME}/applicability-results.json"
+  > "runs/${NAME}/2-smells/applicability-results.json"
 SUT=${NAME} bash scripts/filter_methods_2.sh >/dev/null 2>&1
-assert_contains "$(cat "pipeline-output/${NAME}/smelly_methods.txt")" "| Inner.run(int) | added" "filter: nested id matched to its AST entry"
-assert_contains "$(cat "pipeline-output/${NAME}/clean_methods.txt")"  "| <init>(int) | added"    "filter: constructor id matched"
+assert_contains "$(cat "runs/${NAME}/2-smells/smelly_methods.txt")" "| Inner.run(int) | added" "filter: nested id matched to its AST entry"
+assert_contains "$(cat "runs/${NAME}/2-smells/clean_methods.txt")"  "| <init>(int) | added"    "filter: constructor id matched"
 
 # --- method-target check (validate_benchmark.sh): constructors, nested classes, varargs ---
 cat > "$TMP/AppBenchmark_x.java" <<'E'

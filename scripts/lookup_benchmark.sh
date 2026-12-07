@@ -1,13 +1,13 @@
 #!/bin/bash
 #: Usage: bash scripts/lookup_benchmark.sh <fqn> | <java_file> <method_id> | --changed   (shortcut: lookup)
-#: Prints the benchmark class(es) tracked in data/coverage-matrix.csv for a method.
+#: Prints the benchmark class(es) tracked in runs/<sut>/state/coverage-matrix.csv for a method.
 #: Exit 0 = found, 1 = not found.
 #:
 #: Commands:
 #:   lookup 'net.bytebuddy.dynamic.loading.ClassLoadingStrategy.opened()'
 #:   lookup <ClassLoadingStrategy.java> 'load(ClassLoader,Map)'
 #:   lookup --changed     # benchmarks of the methods changed in the last detect
-#:                        # (pipeline-output/<sut>/{added,modified}_methods.txt), one per line
+#:                        # (runs/<sut>/1-detect/{added,modified}_methods.txt), one per line
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
@@ -63,7 +63,7 @@ if [[ "$1" == "--changed" ]]; then
     source "$(dirname "$0")/lib/bench_naming.sh"
     [[ -f "$MATRIX" ]] || exit 1
     declare -A CHANGED=()
-    for list in "${SUT_OUTPUT_DIR}/added_methods.txt" "${SUT_OUTPUT_DIR}/modified_methods.txt"; do
+    for list in "${SUT_DETECT_DIR}/added_methods.txt" "${SUT_DETECT_DIR}/modified_methods.txt"; do
         [[ -f "$list" ]] || continue
         while IFS= read -r entry || [[ -n "$entry" ]]; do
             entry="${entry%$'\r'}"

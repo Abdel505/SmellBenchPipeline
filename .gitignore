@@ -21,17 +21,12 @@ app/bin/
 !libs/*.jar
 !ju-to-jmh/*.jar
 
-# Raw JMH output of one run (CI: kept in the run artifact).
-# Tracked on purpose (committed by CI), one folder per SUT: benchmarks/<sut>/, bench-reports/<sut>/,
-# pipeline-output/<sut>/, data/<sut>/coverage-matrix.csv, data/<sut>/best-result.json.
-data/*/jmh-result.json
-data/jmh-result.json~
-#smelly_methods.txt
-#clean_methods.txt
-#added_methods.txt
-#modified_methods.txt
-#deleted_methods.txt
-#modified_classes.txt
+# Pipeline output: one folder per SUT, runs/<owner>/<repo>/ (a flat runs/<name>/ also works).
+# Tracked on purpose (committed by CI): state/coverage-matrix.csv, state/best-result.json,
+# benchmarks/, 1-detect/, 2-smells/, 3-generate/, 4-reports/.
+# Not tracked: the raw JMH output of one run (CI: kept in the run artifact) and the step logs.
+runs/**/state/jmh-result.json
+runs/**/logs/
 
 # Local docs (session notes, not for repo)
 docs/

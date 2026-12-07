@@ -1,9 +1,10 @@
 # load_sut [name] — load suts/<name>.env and export the SUT_* variables every script uses.
 # A SUT's name is its GitHub owner/repo (e.g. raphw/byte-buddy → suts/raphw/byte-buddy.env,
-# sut/raphw/byte-buddy/, data/raphw/byte-buddy/ ...). A short name (byte-buddy) also works when
+# sut/raphw/byte-buddy/, runs/raphw/byte-buddy/ ...). A short name (byte-buddy) also works when
 # exactly one owner has a repo with that name.
 # Name priority: argument > $SUT > $SUT_NAME (already loaded) > raphw/byte-buddy.
-# Derived (absolute) paths: SUT_GIT_DIR, SUT_SRC_ROOT, SUT_DATA_DIR, SUT_BENCH_STORE, SUT_REPORTS_DIR, SUT_OUTPUT_DIR.
+# Derived (absolute) paths: SUT_GIT_DIR, SUT_SRC_ROOT, SUT_RUN_DIR and its parts SUT_DATA_DIR,
+# SUT_BENCH_STORE, SUT_DETECT_DIR, SUT_SMELLS_DIR, SUT_GEN_DIR, SUT_REPORTS_DIR, SUT_LOG_DIR.
 # SUT_SLUG = the name with "/" → "__", for places that allow no "/" (e.g. CI artifact names).
 
 # Pipeline root; pwd -W gives C:/... on Git Bash so Windows Python/Java can open the paths.
@@ -58,10 +59,15 @@ load_sut() {
   export SUT_SRC_STRIP="${src}/"
   export SUT_SRC_FILTER="${src}.*\.java\$"
   export SUT_SRC_ROOT="${SUT_GIT_DIR}/${src}"
-  export SUT_DATA_DIR="${_SC_ROOT}/data/${SUT_NAME}"
-  export SUT_BENCH_STORE="${_SC_ROOT}/benchmarks/${SUT_NAME}"
-  export SUT_REPORTS_DIR="${_SC_ROOT}/bench-reports/${SUT_NAME}"
-  export SUT_OUTPUT_DIR="${_SC_ROOT}/pipeline-output/${SUT_NAME}"   # files passed between steps
+  # Everything the pipeline writes for this SUT lives under runs/<owner>/<repo>/.
+  export SUT_RUN_DIR="${_SC_ROOT}/runs/${SUT_NAME}"
+  export SUT_DATA_DIR="${SUT_RUN_DIR}/state"            # kept: coverage-matrix.csv, best-result.json (+ jmh-result.json)
+  export SUT_BENCH_STORE="${SUT_RUN_DIR}/benchmarks"    # kept: generated JMH classes
+  export SUT_DETECT_DIR="${SUT_RUN_DIR}/1-detect"       # per run: changed methods + applicability-targets.json
+  export SUT_SMELLS_DIR="${SUT_RUN_DIR}/2-smells"       # per run: LLM verdicts, smelly/clean lists
+  export SUT_GEN_DIR="${SUT_RUN_DIR}/3-generate"        # per run: riepilogo.json, generation-logs/, rejected-benchmarks/
+  export SUT_REPORTS_DIR="${SUT_RUN_DIR}/4-reports"     # per run: standard/ and amber/ reports + dashboards
+  export SUT_LOG_DIR="${SUT_RUN_DIR}/logs"              # git-ignored: step logs
 
   # Warn only: CI loads the config *before* cloning (it needs SUT_REPO_URL to clone).
   [[ -d "$SUT_GIT_DIR" ]] || echo "[sut_config] note: ${SUT_GIT_DIR} not cloned yet (run: addsut ${SUT_REPO_URL})" >&2

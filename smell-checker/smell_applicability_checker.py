@@ -1,6 +1,6 @@
 #: Usage: python smell-checker/smell_applicability_checker.py   (shortcut: smells)
 #: Asks the LLM which smell families apply to each method in
-#: pipeline-output/<sut>/applicability-targets.json -> pipeline-output/<sut>/applicability-results.json
+#: runs/<sut>/1-detect/applicability-targets.json -> runs/<sut>/2-smells/applicability-results.json
 #:
 #: Needs in .env: LLM_API_KEY, LLM_ENDPOINT (optional LLM_MODEL, default gpt-5)
 #:
@@ -41,19 +41,22 @@ else:
     load_dotenv()
 
 # --- CONFIGURATION ---
-# Per-SUT folder: SUT_OUTPUT_DIR is exported by sut.env / load_sut (and by CI's ci_load_sut.sh).
-OUTPUT_DIR = os.environ.get("SUT_OUTPUT_DIR") or os.path.join(
-    "pipeline-output", os.environ.get("SUT") or os.environ.get("SUT_NAME") or "raphw/byte-buddy")
-TARGET_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-targets.json")
+# Per-SUT folders (runs/<owner>/<repo>/...): exported by sut.env / load_sut (and by CI's ci_load_sut.sh).
+RUN_DIR    = os.environ.get("SUT_RUN_DIR") or os.path.join(
+    "runs", os.environ.get("SUT") or os.environ.get("SUT_NAME") or "raphw/byte-buddy")
+DETECT_DIR = os.environ.get("SUT_DETECT_DIR") or os.path.join(RUN_DIR, "1-detect")   # input
+OUTPUT_DIR = os.environ.get("SUT_SMELLS_DIR") or os.path.join(RUN_DIR, "2-smells")   # output
+LOG_DIR    = os.environ.get("SUT_LOG_DIR")    or os.path.join(RUN_DIR, "logs")
+TARGET_JSON_PATH      = os.path.join(DETECT_DIR, "applicability-targets.json")
 TEMPLATES_JSON_PATH   = "smell-checker/generalized_templates.json"
 OUTPUT_JSON_PATH      = os.path.join(OUTPUT_DIR, "applicability-results.json")
-ADDED_METHODS_PATH    = os.path.join(OUTPUT_DIR, "added_methods.txt")
-MODIFIED_METHODS_PATH = os.path.join(OUTPUT_DIR, "modified_methods.txt")
+ADDED_METHODS_PATH    = os.path.join(DETECT_DIR, "added_methods.txt")
+MODIFIED_METHODS_PATH = os.path.join(DETECT_DIR, "modified_methods.txt")
 SLEEP_BETWEEN_CALLS = 5
 MAX_RETRIES = 3
 
 # --- SCREEN LOG (same style as scripts/lib/log.sh) ---
-# One short line per step; raw answers and reasoning go to smells.log in OUTPUT_DIR.
+# One short line per step; raw answers and reasoning go to smells.log in LOG_DIR.
 # LOG_LEVEL=quiet|normal|debug (debug also prints the details), NO_COLOR=1 turns colours off.
 import time
 for _stream in (sys.stdout, sys.stderr):
@@ -236,7 +239,8 @@ for _required in ("LLM_API_KEY", "LLM_ENDPOINT"):
 
 # Details of this run (raw answers, reasoning, retries): replaced every run.
 Path(OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
-DETAIL_LOG_PATH = os.path.join(OUTPUT_DIR, "smells.log")
+Path(LOG_DIR).mkdir(parents=True, exist_ok=True)
+DETAIL_LOG_PATH = os.path.join(LOG_DIR, "smells.log")
 _DETAIL_FILE = open(DETAIL_LOG_PATH, "w", encoding="utf-8")
 
 # --- LOAD FILES ---

@@ -1,7 +1,7 @@
 #!/bin/bash
 #: Usage: bash scripts/update_coverage_matrix.sh [smelly.txt] [deleted.txt]   (shortcut: matrix)
 #: Generates benchmarks for smelly methods (via generate_benchmark.sh), removes them for
-#: deleted methods, and updates data/coverage-matrix.csv.
+#: deleted methods, and updates runs/<sut>/state/coverage-matrix.csv.
 #:
 #: Run after: source sut.env   (SUT_SRC_ROOT; default app/src/main/java no longer exists)
 #:
@@ -10,7 +10,7 @@
 #:   METHOD='load(ClassLoader,Map)' matrix    # only that method (deleted ones skipped)
 #:   matrix my_smelly.txt my_deleted.txt      # custom input files
 #:
-#: Defaults: pipeline-output/<sut>/smelly_methods.txt, pipeline-output/<sut>/deleted_methods.txt
+#: Defaults: runs/<sut>/2-smells/smelly_methods.txt, runs/<sut>/1-detect/deleted_methods.txt
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
@@ -23,8 +23,8 @@ maybe_show_help "${1:-}"
 # Usage:
 #   update_coverage_matrix.sh [smelly_file] [deleted_file]
 #
-#   smelly_file  : lines in "java_file | method" format  (default: pipeline-output/<sut>/smelly_methods.txt)
-#   deleted_file : lines in FQN format                   (default: pipeline-output/<sut>/deleted_methods.txt)
+#   smelly_file  : lines in "java_file | method" format  (default: runs/<sut>/2-smells/smelly_methods.txt)
+#   deleted_file : lines in FQN format                   (default: runs/<sut>/1-detect/deleted_methods.txt)
 #
 # METHOD: optional exact method signature from smelly_file, e.g. "load(ClassLoader,Map)".
 #         Only that method is processed, and deleted methods are skipped.
@@ -39,9 +39,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/sut_config.sh"
 load_sut || exit 1
 source "${SCRIPT_DIR}/lib/log.sh"   # screen log (LOG_LEVEL=quiet|normal|debug, NO_COLOR=1)
-SMELLY_FILE="${1:-${SUT_OUTPUT_DIR}/smelly_methods.txt}"
-DELETED_FILE="${2:-${SUT_OUTPUT_DIR}/deleted_methods.txt}"
+SMELLY_FILE="${1:-${SUT_SMELLS_DIR}/smelly_methods.txt}"
+DELETED_FILE="${2:-${SUT_DETECT_DIR}/deleted_methods.txt}"
 MATRIX="${SUT_DATA_DIR}/coverage-matrix.csv"
+mkdir -p "${SUT_DATA_DIR}"
 source "${SCRIPT_DIR}/lib/bench_naming.sh"
 
 # Restore stored benchmarks first (fresh SUT clone has none); generate_benchmark.sh skips its own pull.
@@ -297,7 +298,7 @@ else
     log_info "no smelly methods — nothing to generate"
 fi
 
-# Save adds/deletes back to benchmarks/ (tracked).
+# Save adds/deletes back to runs/<sut>/benchmarks/ (tracked).
 bench_store_push
 
 SUMMARY="Done in $(fmt_secs $((SECONDS - LOG_START))) — ${N_ADDED} added · ${N_KEPT} kept · ${N_DELETED} deleted · ${ERRORS} failed"
@@ -307,6 +308,6 @@ if (( ERRORS == 0 )); then
 else
     log_err "$SUMMARY"
     for m in "${FAILED_METHODS[@]}"; do echo "           failed: $m"; done
-    echo "           $(dim "details: $(rel "${SUT_OUTPUT_DIR}/riepilogo.json")")"
+    echo "           $(dim "details: $(rel "${SUT_GEN_DIR}/riepilogo.json")")"
 fi
 [[ $ERRORS -eq 0 ]]

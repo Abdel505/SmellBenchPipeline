@@ -53,22 +53,24 @@ suts                                              # list repos; * = the loaded o
 If the repo has several modules, it stops and lists them; rerun it with the one holding the main code:
 `addsut <url> --module <dir>`. Open the generated `suts/<name>.env` once to check the values.
 
-Results never mix: each repo uses `data/<name>/`, `benchmarks/<name>/` and `bench-reports/<name>/`.
+Results never mix: everything the pipeline writes for a repo is in `runs/<name>/` (see [Output layout](#output-layout)).
 
 ---
 
 ## Running the pipeline
 
-Run the steps in order. Each one reads the previous step's output from `pipeline-output/<sut>/`.
+Run the steps in order. Each one reads the previous step's output from `runs/<sut>/`.
 
 | Step | Shortcut | What it does | Output |
 |---|---|---|---|
-| 1 | `detect` | Lists methods changed in the SUT's last commit (HEAD~1..HEAD) | `pipeline-output/<sut>/*_methods.txt` |
-| 2 | `collect` | Extracts the source code of those methods | `applicability-targets.json` |
-| 3 | `smells` | Asks the LLM which smells apply | `applicability-results.json` |
-| 4 | `filter` | Splits methods into smelly / clean | `smelly_methods.txt`, `clean_methods.txt` |
-| 5 | `matrix` | Generates benchmarks for smelly methods and updates the coverage matrix | `data/<sut>/coverage-matrix.csv`, `benchmarks/<sut>/` |
-| 6 | `runbench` | Runs the JMH benchmarks and compares them with the best score | `data/<sut>/best-result.json`, `bench-reports/<sut>/` |
+| 1 | `detect` | Lists methods changed in the SUT's last commit (HEAD~1..HEAD) | `1-detect/*_methods.txt` |
+| 2 | `collect` | Extracts the source code of those methods | `1-detect/applicability-targets.json` |
+| 3 | `smells` | Asks the LLM which smells apply | `2-smells/applicability-results.json` |
+| 4 | `filter` | Splits methods into smelly / clean | `2-smells/smelly_methods.txt`, `clean_methods.txt` |
+| 5 | `matrix` | Generates benchmarks for smelly methods and updates the coverage matrix | `state/coverage-matrix.csv`, `benchmarks/`, `3-generate/` |
+| 6 | `runbench` | Runs the JMH benchmarks and compares them with the best score | `state/best-result.json`, `4-reports/` |
+
+All paths are inside `runs/<sut>/`; step logs go to `runs/<sut>/logs/`.
 
 ```bash
 detect
@@ -109,9 +111,9 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 
 ## How results are judged
 
-- `data/<sut>/best-result.json` keeps the **best score of each benchmark** and the **SUT commit** it was measured on (`sut_commit_id`).
+- `runs/<sut>/state/best-result.json` keeps the **best score of each benchmark** and the **SUT commit** it was measured on (`sut_commit_id`).
 - Every run is compared with that baseline using a statistical test (bootstrap). The verdict is **faster**, **slower** or **no change**.
-- Each run also writes an **HTML dashboard** to `bench-reports/<sut>/standard/` (or `amber/`).
+- Each run also writes an **HTML dashboard** to `runs/<sut>/4-reports/standard/` (or `amber/`).
 
 ---
 
@@ -125,7 +127,7 @@ RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened   # just one
 | 2. `benchmarks` | runs the benchmark of the **first coverage-matrix entry** with plain JMH, then commits the results |
 
 When CI finishes, a bot commits the results, with `[skip ci]` in the message so the commit doesn't start another run:
-`data/<sut>/coverage-matrix.csv`, `data/<sut>/best-result.json`, `benchmarks/<sut>/`, `bench-reports/<sut>/`, `pipeline-output/<sut>/` (`<sut>` = `owner/repo`).
+`runs/<sut>/` without `logs/` and the raw `state/jmh-result.json` (`<sut>` = `owner/repo`). A results branch still in the old layout (`data/`, `benchmarks/`, `bench-reports/`, `pipeline-output/`) is read once and moved to `runs/<sut>/` on the next save.
 - **Run started by the SUT fork:** to the fork's `smellbench-results` branch (the fork's token cannot push here). The next run restores the baseline from that branch first.
 - **Manual run in this repo:** to this repo's branch, as before.
 
@@ -149,11 +151,26 @@ Keys are stored as **repository secrets**, never in the code.
 | `tools/` | Config guard, bootstrap comparison and dashboard generator |
 | `libs/` | Tool jars: AST generator, Chat2Benchmark, JMH / AMBER |
 | `suts/` | One config file per repo (`<owner>/<repo>.env`): URL, branch, modules, build command |
-| `benchmarks/<sut>/` | **All generated benchmarks** (tracked). They're copied into the SUT before each run |
-| `data/<sut>/` | `coverage-matrix.csv` (method → benchmark) and `best-result.json` (baselines) |
-| `bench-reports/<sut>/` | Dashboards and statistics for each run |
-| `pipeline-output/<sut>/` | Files passed between steps, per SUT |
+| `runs/<sut>/` | **Everything the pipeline writes for one SUT**, see [Output layout](#output-layout) |
 | `sut/` | The SUT clones, one folder per repo (not tracked) |
 | `sut.env`, `shortcuts.env` | Loads the chosen SUT config + the shortcut commands |
 | `scripts/tests/` | Tests for the scripts: `bash scripts/tests/run_all.sh` |
 | `.github/workflows/build.yml` | The CI pipeline |
+
+### Output layout
+
+```
+runs/<owner>/<repo>/
+├── state/          KEPT   coverage-matrix.csv (method → benchmark), best-result.json (baseline);
+│                          jmh-result.json = raw result of the last run (not tracked)
+├── benchmarks/     KEPT   all generated benchmarks, copied into the SUT before each run
+├── 1-detect/       run    *_methods.txt, changed_files.txt, changed_classes.txt, applicability-targets.json
+├── 2-smells/       run    applicability-results.json, smelly_methods.txt, clean_methods.txt
+├── 3-generate/     run    riepilogo.json, generation-logs/<BenchClass>/, rejected-benchmarks/
+├── 4-reports/      run    standard/ and amber/: config_verdicts.json, bootstrap_latest.json, dashboard_<ts>.html
+└── logs/           local  one log per step (not tracked)
+```
+
+`KEPT` = carried from run to run (restored in CI); `run` = rewritten by each run. Clones made before
+this layout: `bash scripts/migrate_to_runs.sh` moves the old `data/`, `benchmarks/`, `bench-reports/`,
+`pipeline-output/` and `build/run-logs/` folders into `runs/` (`--dry-run` shows the moves first).
