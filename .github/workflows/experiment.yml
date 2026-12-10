@@ -1,0 +1,171 @@
+name: Smell-injection experiment
+
+# Option A of docs/experiment_plan.md: replays commits of the smell-injection experiment from the
+# inputs saved by the local runs (runs/<sut>/experiments/<sha>.target.json, <sha>.patch,
+# <sha>.bench/). No LLM: the same patch and the same benchmark as locally. One runner per commit.
+# Results: runs/<sut>/experiments/ci/ (committed to this branch) + job summary + artifacts.
+# build.yml and the SUT baselines are not touched.
+on:
+  workflow_dispatch:
+    inputs:
+      sut:
+        description: "SUT config: owner/repo of suts/<owner>/<repo>.env"
+        type: string
+        default: raphw/byte-buddy
+      commits:
+        description: "Space-separated SHAs to replay (empty = every commit with saved inputs)"
+        type: string
+        default: ''
+      jmh_forks:
+        description: "JMH forks (use the same values as the local runs)"
+        type: string
+        default: '3'
+      jmh_iterations:
+        description: "JMH warmup and measurement iterations"
+        type: string
+        default: '3'
+
+concurrency:
+  group: experiment-${{ github.ref }}-${{ inputs.sut }}
+  cancel-in-progress: false
+
+env:
+  SUT: ${{ inputs.sut }}
+
+jobs:
+  # ─── which commits to replay ─────────────────────────────────────────
+  plan:
+    name: List commits
+    runs-on: ubuntu-latest
+    outputs:
+      shas: ${{ steps.list.outputs.shas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        name: Commits with saved inputs
+        run: |
+          source scripts/lib/sut_config.sh && load_sut "$SUT"
+          dir="runs/${SUT_NAME}/experiments"
+          have() { [[ -f "$dir/$1.target.json" && -f "$dir/$1.patch" && -d "$dir/$1.bench" ]]; }
+          shas=()
+          if [[ -n "${{ inputs.commits }}" ]]; then
+            for s in ${{ inputs.commits }}; do
+              s="${s:0:7}"
+              have "$s" || { echo "::error::no saved inputs for $s in $dir (target.json, patch, bench/)"; exit 1; }
+              shas+=("$s")
+            done
+          else
+            for f in "$dir"/*.target.json; do
+              [[ -e "$f" ]] || continue
+              s="$(basename "$f" .target.json)"; have "$s" && shas+=("$s")
+            done
+          fi
+          (( ${#shas[@]} )) || { echo "::error::nothing to replay in $dir"; exit 1; }
+          json="$(printf '%s\n' "${shas[@]}" | python -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')"
+          echo "shas=$json" >> "$GITHUB_OUTPUT"
+          echo "Replaying: ${shas[*]}"
+
+  # ─── one runner per commit: apply → bench → revert → bench → compare ─
+  replay:
+    name: Replay ${{ matrix.sha }}
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ${{ fromJSON(needs.plan.outputs.shas) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The full SHA comes from the saved target.json (GitHub fetches a full SHA directly).
+      - name: SUT commit of ${{ matrix.sha }}
+        run: |
+          source scripts/lib/sut_config.sh && load_sut "$SUT"
+          echo "SUT_REF=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "runs/${SUT_NAME}/experiments/${{ matrix.sha }}.target.json")" >> "$GITHUB_ENV"
+
+      - name: Load SUT config + clone SUT
+        run: bash scripts/ci/load_sut.sh
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Replay (patch in → JMH → patch out → JMH → compare)
+        run: bash scripts/experiments/replay.sh "${{ matrix.sha }}"
+        env:
+          EXPERIMENT_DIR: runs/${{ env.SUT_NAME }}/experiments/ci
+          RUN_AMBER: '0'
+          JMH_FORKS: ${{ inputs.jmh_forks }}
+          JMH_WARMUP_ITER: ${{ inputs.jmh_iterations }}
+          JMH_MEASURE_ITER: ${{ inputs.jmh_iterations }}
+          JMH_WARMUP_TIME: 1s
+          JMH_MEASURE_TIME: 1s
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experiment-${{ matrix.sha }}
+          path: runs/${{ env.SUT_NAME }}/experiments/ci/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experiment-logs-${{ matrix.sha }}
+          path: runs/${{ env.SUT_NAME }}/logs/
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # ─── gather every commit's results, one table, one commit ────────────
+  collect:
+    name: Results table
+    needs: [plan, replay]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SUT config
+        run: |
+          source scripts/lib/sut_config.sh && load_sut "$SUT"
+          echo "SUT_NAME=${SUT_NAME}" >> "$GITHUB_ENV"
+
+      - name: Download results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: experiment-[0-9a-f]*
+          merge-multiple: true
+          path: runs/${{ env.SUT_NAME }}/experiments/ci
+
+      - name: Rebuild results.csv + job summary
+        run: |
+          export EXPERIMENT_DIR="runs/${SUT_NAME}/experiments/ci"
+          python scripts/experiments/compare.py rebuild
+          { echo "## Smell-injection experiment · ${SUT_NAME} (CI replay)"; echo
+            python scripts/experiments/compare.py summary; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "runs/${SUT_NAME}/experiments/ci"
+          git diff --cached --quiet && { echo "nothing changed"; exit 0; }
+          git commit -m "chore: ${SUT_NAME} smell-injection replay results [skip ci]"
+          for i in 1 2 3; do
+            git pull -q --rebase origin "${{ github.ref_name }}" && git push -q origin "HEAD:${{ github.ref_name }}" && exit 0
+            sleep 5
+          done
+          echo "::error::could not push the results"; exit 1

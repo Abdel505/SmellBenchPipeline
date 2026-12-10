@@ -46,6 +46,8 @@ __pycache__/
 !sut.env
 !suts/*.env
 !suts/*/*.env
+# Experiment shortcuts (no secrets).
+!scripts/experiments/*.env
 test_generate.sh
 
 # Local-only test scripts (not part of the pipeline)
