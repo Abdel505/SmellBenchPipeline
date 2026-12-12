@@ -1,17 +1,20 @@
 #!/bin/bash
 #: Usage: bash scripts/pipeline/run_benchmarks.sh [jmh_regex]                   (shortcut: runbench)
+#:        METHOD='<method id>' bash scripts/pipeline/run_benchmarks.sh
 #: Builds SUT + benchmarks, runs JMH, compares vs runs/<sut>/state/best-result.json, writes a dashboard.
 #: No regex = all benchmarks in runs/<sut>/state/coverage-matrix.csv.
 #:
 #: Commands:
 #:   RUN_AMBER=0 runbench                                            # all matrix benchmarks, plain JMH
+#:   METHOD='latest()' runbench                                      # that method's benchmark (same METHOD as smells / matrix)
 #:   RUN_AMBER=0 runbench ClassLoadingStrategyBenchmark_opened       # one benchmark class
 #:   RUN_AMBER=0 runbench 'ClassLoadingStrategyBenchmark_(opened|with_Factory)'
 #:   RUN_AMBER=0 JMH_FORKS=1 JMH_WARMUP_ITER=1 JMH_MEASURE_ITER=2 runbench <regex>   # quick smoke test
 #:   RUN_AMBER=0 JMH_FORKS=3 JMH_MEASURE_ITER=10 CONFIG_OVERRIDE=1 runbench <regex>  # new baseline
 #:   runbench <regex>                                                # AMBER mode (server on :5001)
 #:
-#: Env: RUN_AMBER=1 (default, needs AMBER server) | 0
+#: Env: RUN_AMBER=1 (AMBER, needs the server) | 0 (standard). Unset in a terminal → asks (Enter = 1);
+#:      unset elsewhere (CI, scripts) → 1
 #:      JMH_FORKS=5  JMH_WARMUP_ITER=3  JMH_WARMUP_TIME=1s  JMH_MEASURE_ITER=5  JMH_MEASURE_TIME=1s
 #:      (the 4 warmup/measure vars are rejected when RUN_AMBER=1)
 #:      AMBER_MODEL=oscnn  AMBER_HOST=localhost  AMBER_PORT=5001  AMBER_TIMEOUT=1m  AMBER_VERBOSE=NORMAL
@@ -30,7 +33,18 @@ BENCH_REPORTS="${SUT_REPORTS_DIR}"
 OUTFILE="${SUT_DATA_DIR}/jmh-result.json"
 BEST_FILE="${SUT_DATA_DIR}/best-result.json"
 mkdir -p "${SUT_DATA_DIR}"
+# Mode: RUN_AMBER=1|0 set beforehand wins; otherwise ask in a terminal (Enter = AMBER),
+# and default to AMBER when nobody can answer (CI, scripts, tests).
+if [[ -z "${RUN_AMBER:-}" && -t 0 && -t 2 ]]; then
+  while :; do
+    read -r -p "Benchmark mode — 1 = AMBER, 0 = standard JMH [1]: " RUN_AMBER < /dev/tty >&2 || RUN_AMBER=1
+    RUN_AMBER="${RUN_AMBER:-1}"
+    [[ "${RUN_AMBER}" == 0 || "${RUN_AMBER}" == 1 ]] && break
+    echo "  answer 1 or 0" >&2
+  done
+fi
 export RUN_AMBER="${RUN_AMBER:-1}"
+[[ "${RUN_AMBER}" == 0 || "${RUN_AMBER}" == 1 ]] || { echo "RUN_AMBER must be 1 or 0, got '${RUN_AMBER}'" >&2; exit 1; }
 
 # --- Screen log (lib/log.sh) ---
 # One short line per step; the noisy output (Maven, javac, JMH, dashboard) goes to
@@ -141,6 +155,34 @@ else
     # Matrix missing/empty -- fall back to running all benchmarks (pre-existing default).
     export AMBER_INCLUDE=""
   fi
+fi
+
+# METHOD='<method id>', as for smells and matrix: run that method's benchmark class.
+# The class comes from the coverage matrix, or else from the generated *Benchmark_<method>.java
+# (bench_classes_for_method). A bench class name given as METHOD is used as is.
+METHOD="$(echo "${METHOD:-}" | xargs)"
+if [[ -n "${METHOD}" ]]; then
+  if [[ -n "${FILTER_ARG}" || -n "${ENV_INCLUDE}" ]]; then
+    log_err "use METHOD='<method id>' or a regex argument, not both"; exit 1
+  fi
+  if [[ "${METHOD}" == *Benchmark_* && "${METHOD}" != *"("* ]]; then
+    METHOD_BENCH="${METHOD}"
+  else
+    source "${ROOT_DIR}/scripts/lib/bench_naming.sh"
+    METHOD_BENCH="$(bench_classes_for_method "${SUT_DATA_DIR}/coverage-matrix.csv" "${METHOD}")"
+  fi
+  N_METHOD_BENCH="$(grep -c . <<< "${METHOD_BENCH}" || true)"
+  if [[ "${N_METHOD_BENCH}" == 0 ]]; then
+    log_err "no benchmark for METHOD='${METHOD}' (not in the coverage matrix, no generated *Benchmark_<method>.java)"
+    echo "      Generate it first: METHOD='${METHOD}' matrix   (use the exact id from smelly_methods.txt)" >&2
+    exit 1
+  elif (( N_METHOD_BENCH > 1 )); then
+    log_err "METHOD='${METHOD}' matches ${N_METHOD_BENCH} benchmark classes — run one by name:"
+    sed 's/^/        runbench /' <<< "${METHOD_BENCH}" >&2
+    exit 1
+  fi
+  export AMBER_INCLUDE="${METHOD_BENCH}"
+  AMBER_INCLUDE_LABEL="${METHOD_BENCH} (from METHOD='${METHOD}')"
 fi
 
 # Optional: extra ad-hoc JMH flags appended at the end of the JMH args list.

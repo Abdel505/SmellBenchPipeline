@@ -6,7 +6,8 @@
 #: runs/<sut>/experiments/replay/; CI uses experiments/ci/), so the original results stay.
 #: The SUT must already be checked out at <sha> (go <sha> locally; load_sut.sh in CI).
 #:
-#: Steps: copy inputs → git apply patch → record injected → git checkout -- . → record clean
+#: Steps: copy inputs → git apply patch → runbench → record injected → git checkout -- . → runbench → record clean
+#: (record only saves results; replay runs the benchmark, plain JMH unless RUN_AMBER=1)
 set -euo pipefail
 
 source "$(dirname "$0")/../lib/help.sh"
@@ -41,11 +42,23 @@ if [[ "$(cd "$SRC" && pwd)" != "$(cd "$EXPERIMENT_DIR" && pwd)" ]]; then
   rm -rf "${EXPERIMENT_DIR}/${SHORT}.bench"; cp -R "${SRC}/${SHORT}.bench" "${EXPERIMENT_DIR}/"
 fi
 
+BENCH_CLASS="$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["bench_class"])' \
+  "${EXPERIMENT_DIR}/${SHORT}.target.json")"
+# bench: run the benchmark class (same mode both times); a failed run puts the baseline back.
+bench() {
+  METHOD="" RUN_AMBER="${RUN_AMBER:-0}" bash "${ROOT_DIR}/scripts/pipeline/run_benchmarks.sh" "${BENCH_CLASS}" \
+    || { log_err "runbench failed — baseline restored"; bash "${ROOT_DIR}/scripts/experiments/record.sh" restore || true; exit 1; }
+}
+
 bash "${ROOT_DIR}/scripts/experiments/record.sh" snapshot
 step_begin "apply ${SHORT}.patch"
 git -C "${SUT_GIT_DIR}" apply --whitespace=nowarn "${EXPERIMENT_DIR}/${SHORT}.patch"
 step_ok
+# The benchmark is only in <sha>.bench/ here: put it in the SUT before running it.
+cp -R "${EXPERIMENT_DIR}/${SHORT}.bench/." "${SUT_GIT_DIR}/${SUT_BENCH_MODULE:+${SUT_BENCH_MODULE}/}src/main/java/"
+bench
 bash "${ROOT_DIR}/scripts/experiments/record.sh" injected
 git -C "${SUT_GIT_DIR}" checkout -q -- .
 log_info "smell removed (git checkout -- .)"
+bench
 bash "${ROOT_DIR}/scripts/experiments/record.sh" clean

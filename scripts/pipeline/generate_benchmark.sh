@@ -1,5 +1,6 @@
 #!/bin/bash
 #: Usage: bash scripts/pipeline/generate_benchmark.sh <java_source_file> <method_id>   (shortcut: genbench)
+#:        METHOD='<method id>' bash scripts/pipeline/generate_benchmark.sh   (file from 1-detect/applicability-targets.json)
 #: Asks the Chat2Benchmark v3 LLM (tools/jars/chat2benchmark-v3.jar) for a JMH benchmark of one
 #: method (1 generation + up to 5 fix-mode rounds), moves it from the production module's src/jmh/java to the
 #: SUT benchmark module (production class's package), then checks it: compile, method-target
@@ -13,6 +14,7 @@
 #:   genbench sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/dynamic/loading/ClassLoadingStrategy.java 'opened()'
 #:   genbench <file.java> 'load(ClassLoader,Map)'   # overloads: quote the param-qualified id
 #:   genbench <file.java> getJavaVersion            # bare name also works
+#:   METHOD='latest()' genbench                     # a changed method of this commit (run detect first)
 set -euo pipefail
 
 # -h / --help prints the "#:" block above and exits.
@@ -29,9 +31,43 @@ fi
 # Screen log: one line per step; v3, Maven and JMH output go to the generation logs.
 source "${ROOT_DIR}/scripts/lib/log.sh"
 
+# --- METHOD='<method id>' (as for smells, matrix and runbench) ---
+# With no arguments, the file comes from detect's 1-detect/applicability-targets.json (the
+# changed methods of this commit). Explicit arguments win: matrix passes them while METHOD is set.
+METHOD="$(echo "${METHOD:-}" | xargs)"
+if [[ $# -eq 0 && -n "${METHOD}" ]]; then
+  source "${ROOT_DIR}/scripts/lib/sut_config.sh"
+  load_sut || exit 1
+  TARGETS_JSON="${SUT_DETECT_DIR}/applicability-targets.json"
+  [[ -f "$TARGETS_JSON" ]] || { log_err "no $(rel "$TARGETS_JSON") — run detect first, or: genbench <file.java> '${METHOD}'"; exit 1; }
+  # One "file<TAB>method id" line per match: the exact id, or else a bare name ("latest", "Bar.run").
+  MATCHES="$(PYTHONIOENCODING=utf-8 python - "$TARGETS_JSON" "$METHOD" <<'PYEOF'
+import json, sys
+targets, want = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2]
+pairs = [(f, m) for f, t in targets.items() for m in t.get("methods", [])]
+hits = [p for p in pairs if p[1] == want] or [p for p in pairs if p[1].split("(")[0] == want]
+for f, m in hits:
+    print(f"{f}\t{m}")
+PYEOF
+)"
+  N_MATCHES="$(grep -c . <<< "${MATCHES}" || true)"
+  if [[ "${N_MATCHES}" == 0 ]]; then
+    log_err "METHOD='${METHOD}' is not a changed method of this commit ($(rel "$TARGETS_JSON"))"
+    echo "      Use the exact id from detect / pick, or: genbench <file.java> '${METHOD}'" >&2
+    exit 1
+  elif (( N_MATCHES > 1 )); then
+    log_err "METHOD='${METHOD}' matches ${N_MATCHES} methods — run one of them:"
+    while IFS=$'\t' read -r f m; do echo "        genbench \"${f}\" '${m}'" >&2; done <<< "${MATCHES}"
+    exit 1
+  fi
+  IFS=$'\t' read -r MATCH_FILE MATCH_ID <<< "${MATCHES}"
+  log_info "METHOD='${METHOD}' → ${MATCH_FILE##*/} :: ${MATCH_ID}"
+  set -- "${MATCH_FILE}" "${MATCH_ID}"
+fi
+
 # --- Args validation ---
 if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 <java_source_file> <method_name>"
+  echo "Usage: $0 <java_source_file> <method_name>   or   METHOD='<method id>' $0"
   echo "  Example: $0 sut/raphw/byte-buddy/byte-buddy-dep/src/main/java/net/bytebuddy/ClassFileVersion.java getJavaVersion"
   echo "  Example (overloaded): $0 .../ClassFileVersion.java 'ofMinorMajor(int,int)'"
   exit 1

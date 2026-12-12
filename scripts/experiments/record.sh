@@ -1,18 +1,19 @@
 #!/bin/bash
-#: Usage: bash scripts/experiments/record.sh <injected|clean|snapshot|restore> [jmh_regex]   (shortcut: record)
-#: Smell-injection experiment: runs the picked benchmark and keeps its result, without touching
+#: Usage: bash scripts/experiments/record.sh <injected|clean|snapshot|restore>   (shortcut: record)
+#: Smell-injection experiment: keeps the result of the runbench run just before, without touching
 #: the SUT's baseline (state/best-result.json, state/coverage-matrix.csv, benchmarks/, 4-reports/).
+#: record never runs JMH itself — run METHOD='<id>' runbench first, with the same settings both times.
 #:
 #: Commands:
-#:   record injected   # smell in (patch applied): run the benchmark → experiments/<sha>-injected.json
-#:                     #   also saves the generated benchmark → experiments/<sha>.bench/
-#:                     #   and whether smells detected the family → <sha>.inject.json
-#:   record clean      # smell out (git checkout -- .): same benchmark → <sha>-clean.json, then
-#:                     #   compares → <sha>-compare.json, rebuilds results.csv, restores the baseline
+#:   record injected   # smell in, after: METHOD='<id>' runbench
+#:                     #   saves that result → experiments/<sha>-injected.json, the generated
+#:                     #   benchmark → <sha>.bench/, whether smells detected the family → <sha>.inject.json
+#:   record clean      # smell out (git checkout -- .), after: METHOD='<id>' runbench
+#:                     #   saves that result → <sha>-clean.json, compares → <sha>-compare.json,
+#:                     #   rebuilds results.csv (warns if the JMH settings differ from the injected run)
+#:   Both refuse a jmh-result.json older than the code (runbench forgotten) and restore the baseline.
 #:   record snapshot   # save the baseline (pick does it) · record restore  # put it back, drop the snapshot
 #:
-#: [jmh_regex] defaults to the picked bench class (<sha>.target.json). RUN_AMBER defaults to 0;
-#: JMH_FORKS / JMH_*_ITER / JMH_*_TIME as for runbench — use the same values for both runs.
 #: EXPERIMENT_DIR overrides runs/<sut>/experiments (CI writes to experiments/ci).
 set -euo pipefail
 
@@ -77,7 +78,6 @@ tfield() { python -c 'import json,sys; print(json.load(open(sys.argv[1], encodin
 need_target() {
   [[ -f "$TARGET" ]] || { log_err "no $(rel "$TARGET") — run pick on this commit first"; exit 1; }
   FILE="$(tfield file)"; METHOD_ID="$(tfield method_id)"; BENCH_CLASS="$(tfield bench_class)"
-  REGEX="${1:-${BENCH_CLASS}}"
 }
 
 # The generated benchmark file(s) of BENCH_CLASS in the SUT (untracked), relative to the SUT root.
@@ -85,15 +85,17 @@ bench_files() {
   git -C "${SUT_GIT_DIR}" ls-files --others --exclude-standard -- ":(glob)${BENCH_SRC}/**/${BENCH_CLASS}.java"
 }
 
-# run_bench <label>: runbench on REGEX, keep only this benchmark's results, restore the baseline.
-run_bench() {
-  local label="$1" out="${EXP}/${SHORT}-$1.json" rc=0
-  log_head "record ${label} · ${SHORT} · ${REGEX}"
-  RUN_AMBER="${RUN_AMBER:-0}" bash "${ROOT_DIR}/scripts/pipeline/run_benchmarks.sh" "${REGEX}" || rc=$?
-  restore_paths || true   # always: runbench updated best-result / reports
-  (( rc == 0 )) || { log_err "runbench failed (rc=${rc}) — baseline restored; nothing saved"; exit 1; }
-  local n
-  n="$(python - "${SUT_DATA_DIR}/jmh-result.json" "$out" "${BENCH_CLASS}" <<'PYEOF'
+# save_result <label>: keep this benchmark's entries of the runbench run just before
+# (state/jmh-result.json), then restore the baseline. The result must be newer than the target
+# file: inject and git checkout -- . rewrite it, so an older result is from before (runbench forgotten).
+save_result() {
+  local label="$1" out="${EXP}/${SHORT}-$1.json" src="${SUT_DATA_DIR}/jmh-result.json" n
+  log_head "record ${label} · ${SHORT} · ${BENCH_CLASS}"
+  [[ -f "$src" ]] || { log_err "no $(rel "$src") — run first: runbench ${BENCH_CLASS}"; exit 1; }
+  if [[ ! "$src" -nt "${SUT_GIT_DIR}/${FILE}" ]]; then
+    log_err "$(rel "$src") is older than the ${label} code — run first: runbench ${BENCH_CLASS}"; exit 1
+  fi
+  n="$(python - "$src" "$out" "${BENCH_CLASS}" <<'PYEOF'
 import json, sys
 src, dst, cls = sys.argv[1:4]
 data = json.load(open(src, encoding="utf-8-sig"))
@@ -103,11 +105,24 @@ if keep:
 print(len(keep))
 PYEOF
 )"
+  restore_paths || true   # runbench updated best-result / matrix / reports
   if [[ "$n" == 0 ]]; then
-    log_err "no result of ${BENCH_CLASS} in $(rel "${SUT_DATA_DIR}/jmh-result.json") — did the regex match?"
+    log_err "no result of ${BENCH_CLASS} in $(rel "$src") — run: runbench ${BENCH_CLASS}"
     exit 1
   fi
   log_ok "saved → $(rel "$out") (${n} benchmark method(s)) · baseline restored"
+}
+
+# same_config: warn when the clean run used other JMH settings than the injected run.
+same_config() {
+  python - "${EXP}/${SHORT}-injected.json" "${EXP}/${SHORT}-clean.json" <<'PYEOF' || true
+import json, sys
+keys = ("forks", "warmupIterations", "warmupTime", "measurementIterations", "measurementTime")
+a, b = (json.load(open(p, encoding="utf-8"))[0] for p in sys.argv[1:3])
+diff = [f"{k} {a.get(k)} vs {b.get(k)}" for k in keys if a.get(k) != b.get(k)]
+if diff:
+    print("  ⚠ injected and clean runs used different JMH settings: " + ", ".join(diff), file=sys.stderr)
+PYEOF
 }
 
 case "$MODE" in
@@ -117,7 +132,7 @@ case "$MODE" in
     restore_paths && rm -rf "$SNAP" && log_ok "baseline restored, snapshot removed" ;;
 
   injected)
-    need_target "${2:-}"
+    need_target
     if git -C "${SUT_GIT_DIR}" diff --quiet -- "$FILE"; then
       log_err "${FILE} is unchanged — inject first (or git apply ${SHORT}.patch)"; exit 1
     fi
@@ -139,21 +154,18 @@ case "$MODE" in
       log_err "no generated ${BENCH_CLASS}.java in the SUT — run genbench first"; exit 1
     fi
     python "${ROOT_DIR}/scripts/experiments/compare.py" detect "$SHORT"
-    run_bench injected
-    log_info "next: git -C \"\$SUT_GIT_DIR\" checkout -- . → record clean"
+    save_result injected
+    log_info "next: git -C \"\$SUT_GIT_DIR\" checkout -- . → METHOD='${METHOD_ID}' runbench → record clean"
     ;;
 
   clean)
-    need_target "${2:-}"
+    need_target
     if [[ -n "$(git -C "${SUT_GIT_DIR}" status --porcelain --untracked-files=no)" ]]; then
       log_err "the SUT still has modified files — remove the smell first: git -C \"\$SUT_GIT_DIR\" checkout -- ."; exit 1
     fi
     [[ -f "${EXP}/${SHORT}-injected.json" ]] || { log_err "no ${SHORT}-injected.json — run record injected first"; exit 1; }
-    if [[ -z "$(bench_files)" ]]; then
-      [[ -d "${EXP}/${SHORT}.bench" ]] || { log_err "benchmark ${BENCH_CLASS} missing (no ${SHORT}.bench/)"; exit 1; }
-      cp -R "${EXP}/${SHORT}.bench/." "${SUT_GIT_DIR}/${BENCH_SRC}/"
-    fi
-    run_bench clean
+    save_result clean
+    same_config
     # Done with this commit: drop the snapshot and the generated benchmark from the SUT checkout
     # (a copy stays in <sha>.bench/), so neither leaks into the next commit or the bench store.
     rm -rf "$SNAP"
@@ -161,5 +173,5 @@ case "$MODE" in
     python "${ROOT_DIR}/scripts/experiments/compare.py" compare "$SHORT"
     ;;
 
-  *) echo "usage: record <injected|clean|snapshot|restore> [jmh_regex]   (record -h)" >&2; exit 1 ;;
+  *) echo "usage: record <injected|clean|snapshot|restore>   (record -h)" >&2; exit 1 ;;
 esac

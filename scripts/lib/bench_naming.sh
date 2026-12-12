@@ -145,6 +145,24 @@ matrix_rows() {
     }' "$matrix"
 }
 
+# bench_classes_for_method <matrix> <method id> — the benchmark class(es) of a method, one per
+# line (runbench's METHOD='<id>'). Its coverage-matrix rows first; with none (e.g. after an
+# experiment's record restored the baseline), the generated files *Benchmark_<sanitized id>.java
+# in the SUT's benchmark module or the bench store. Prints nothing if there is no benchmark.
+bench_classes_for_method() {
+  local matrix="$1" method="$2" found="" safe
+  if [[ -f "$matrix" ]]; then
+    found="$(awk -F'|' -v m="$method" '$2 == m { c = $3; gsub(/^[ \t]+|[ \t]+$/, "", c); if (c != "") print c }' \
+      "$matrix" | sort -u)" || true
+  fi
+  if [[ -z "$found" ]]; then
+    safe="$(sanitize_method_id "$method")"
+    found="$(find "${BENCH_SRC_ROOT}" ${SUT_BENCH_STORE:+"${SUT_BENCH_STORE}"} -name "*Benchmark_${safe}.java" 2>/dev/null \
+      | sed 's|.*/||; s|\.java$||' | sort -u)" || true
+  fi
+  [[ -z "$found" ]] || echo "$found"
+}
+
 # Source root of the benchmark Maven module. Benchmarks keep their own module
 # (byte-buddy-benchmark) but are placed in the SAME PACKAGE as the production
 # class they measure, so they can reach protected and package-private types

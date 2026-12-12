@@ -70,6 +70,45 @@ assert_eq no "$([[ -d "$RUN/logs/experiment-snapshot" ]] && echo yes || echo no)
 out="$(xp bash scripts/experiments/record.sh clean 2>&1)"; rc=$?
 assert_eq 1 "$rc" "record clean without injected result fails"
 
+# --- 3b. record clean saves the runbench result (no JMH run of its own) ---
+BC="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["bench_class"])' "$T")"
+fake_result() {   # fake_result <touch -d date>: a jmh-result.json with one entry of BC
+  printf '[{"benchmark": "p.%s.bench", "mode": "thrpt", "forks": 1, "primaryMetric": {"score": 1, "scoreUnit": "ops/s", "rawData": [[1]]}}]' \
+    "$BC" > "$RUN/state/jmh-result.json"
+  touch -d "$1" "$RUN/state/jmh-result.json"
+}
+mkdir -p "$RUN/experiments"; echo A > "$RUN/state/best-result.json"
+xp bash scripts/experiments/record.sh snapshot >/dev/null 2>&1
+fake_result now; cp "$RUN/state/jmh-result.json" "$RUN/experiments/${SHORT}-injected.json"
+touch -d '-2 minutes' "$SUTD/src/main/java/p/A.java"   # git checkout -- . time
+fake_result '-5 minutes'                                # the injected run's result
+out="$(xp bash scripts/experiments/record.sh clean 2>&1)"; rc=$?
+assert_eq 1 "$rc" "record clean refuses a result older than the clean code"
+assert_contains "$out" "runbench ${BC}" "record clean says to run runbench first"
+fake_result 'now'; echo B > "$RUN/state/best-result.json"   # what runbench would change
+out="$(xp bash scripts/experiments/record.sh clean 2>&1)"; rc=$?
+assert_eq yes "$([[ -f "$RUN/experiments/${SHORT}-clean.json" ]] && echo yes)" "record clean saves <sha>-clean.json"
+assert_eq A "$(cat "$RUN/state/best-result.json")" "record clean restores the baseline"
+rm -f "$RUN/state/jmh-result.json" "$RUN/experiments/${SHORT}-clean.json" "$RUN/experiments/${SHORT}-injected.json"
+
+# --- 3c. record injected also only saves the runbench result ---
+xp bash scripts/experiments/record.sh snapshot >/dev/null 2>&1
+echo "// smell" >> "$SUTD/src/main/java/p/A.java"               # what inject would change
+echo "package p; class ${BC} {}" > "$SUTD/src/main/java/p/${BC}.java"   # what matrix would generate
+fake_result '-5 minutes'; touch "$SUTD/src/main/java/p/A.java"
+out="$(xp bash scripts/experiments/record.sh injected 2>&1)"; rc=$?
+assert_eq 1 "$rc" "record injected refuses a result older than the injected code"
+assert_contains "$out" "runbench ${BC}" "record injected says to run runbench first"
+fake_result 'now'; echo B > "$RUN/state/best-result.json"
+out="$(xp bash scripts/experiments/record.sh injected 2>&1)"; rc=$?
+assert_eq 0 "$rc" "record injected exits 0 with a fresh result"
+assert_eq yes "$([[ -f "$RUN/experiments/${SHORT}-injected.json" ]] && echo yes)" "record injected saves <sha>-injected.json"
+assert_eq yes "$([[ -f "$RUN/experiments/${SHORT}.bench/p/${BC}.java" ]] && echo yes)" "record injected saves the benchmark"
+assert_eq A "$(cat "$RUN/state/best-result.json")" "record injected restores the baseline"
+git -C "$SUTD" checkout -q -- .; rm -f "$SUTD/src/main/java/p/${BC}.java" "$RUN/state/jmh-result.json"
+rm -rf "$RUN/experiments/${SHORT}-injected.json" "$RUN/experiments/${SHORT}.bench" "$RUN/experiments/${SHORT}.inject.json"
+xp bash scripts/experiments/record.sh restore >/dev/null 2>&1
+
 # --- 4. compare: verdict, detection, results.csv ---
 python - "$RUN/experiments" "$SHORT" <<'EOF'
 import json, random, sys
