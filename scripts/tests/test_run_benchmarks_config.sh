@@ -48,4 +48,21 @@ out="$(METHOD='run(int)' rb SomeBenchmark)"; rc=$?
 assert_eq 1 "$rc" "METHOD plus a regex argument stops"
 assert_contains "$out" "not both" "explains the conflict"
 
+# --- a benchmark left by a failed genbench stops runbench before the build ---
+GL="runs/${NAME}/3-generate/generation-logs/ZBenchmark_z"
+mkdir -p "$GL" "sut/${NAME}/bench/src/main/java/p"
+echo 'class ZBenchmark_z { broken' > "$GL/original.java"
+cp "$GL/original.java" "sut/${NAME}/bench/src/main/java/p/ZBenchmark_z.java"
+printf '[{"bench_class": "ZBenchmark_z", "method_id": "z()", "status": "ERROR", "logs": "%s"}]' "$GL" \
+  > "runs/${NAME}/3-generate/riepilogo.json"
+out="$(rb SomeBenchmark)"; rc=$?
+assert_eq 1 "$rc" "failed genbench output → exit 1"
+assert_contains "$out" "left by a failed genbench" "names the problem"
+assert_contains "$out" "rm \"sut/${NAME}/bench/src/main/java/p/ZBenchmark_z.java\"" "prints the file to remove"
+assert_contains "$out" "METHOD='z()' genbench" "says how to regenerate"
+echo 'class ZBenchmark_z {}' > "sut/${NAME}/bench/src/main/java/p/ZBenchmark_z.java"   # an older good copy
+out="$(rb SomeBenchmark)"
+assert_eq "" "$(grep -F 'failed genbench' <<< "$out")" "a file that differs from the failed output is kept"
+rm -rf "runs/${NAME}/3-generate" "sut/${NAME}/bench/src/main/java/p"
+
 finish

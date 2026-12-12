@@ -298,6 +298,47 @@ cfg_fail() { log_err "$1 not found: $2 (check suts/${SUT_NAME}.env)"; exit 1; }
 source "${ROOT_DIR}/scripts/lib/bench_store.sh"
 bench_store_pull
 
+# 0b) Stop before the build when a benchmark file is still the output of a failed genbench:
+# javac compiles every file of the module, so one broken file fails the whole run later.
+# A file is "failed output" when its latest riepilogo.json status is not SUCCESS and its
+# content equals that run's original.java / check<N>.java (an older good copy is fine).
+BAD_BENCH="$(PYTHONIOENCODING=utf-8 python - "${SUT_GEN_DIR}/riepilogo.json" "${ROOT_DIR}" \
+  "$(cd "${SUT_DIR}" && pwd)/${SUT_BENCH_MODULE:+${SUT_BENCH_MODULE}/}src/main/java" "${SUT_BENCH_STORE}" <<'PYEOF' || true
+import glob, json, os, sys
+summary, root, src, store = sys.argv[1:5]
+try:
+    entries = json.load(open(summary, encoding="utf-8"))
+except (OSError, ValueError):
+    sys.exit(0)
+latest = {}
+for e in entries:          # later entries win (riepilogo keeps one per bench class anyway)
+    latest[e.get("bench_class")] = e
+read = lambda p: open(p, "rb").read()
+for cls, e in latest.items():
+    if not cls or e.get("status") == "SUCCESS":
+        continue
+    files = glob.glob(os.path.join(src, "**", cls + ".java"), recursive=True)
+    files += glob.glob(os.path.join(store, "**", cls + ".java"), recursive=True)   # pull would restore it
+    if not files:
+        continue
+    logs = os.path.join(root, e.get("logs", ""))
+    failed = [read(p) for p in glob.glob(os.path.join(logs, "original.java")) + glob.glob(os.path.join(logs, "check*.java"))]
+    bad = [f for f in files if read(f) in failed]
+    if bad:
+        rels = " ".join('"' + os.path.relpath(f, root).replace(os.sep, "/") + '"' for f in bad)
+        print(f"{cls}\t{e.get('status')}\t{e.get('method_id', '')}\t{e.get('logs', '')}\t{rels}")
+PYEOF
+)"
+if [[ -n "${BAD_BENCH}" ]]; then
+  log_err "benchmark(s) left by a failed genbench — they would break the compile of every benchmark:"
+  while IFS=$'\t' read -r cls status mid logs files; do
+    echo "        ${cls}  (genbench ${status}, logs: ${logs})" >&2
+    echo "          remove it : rm ${files}" >&2
+    echo "          then      : METHOD='${mid}' genbench   (or skip the method)" >&2
+  done <<< "${BAD_BENCH}"
+  exit 1
+fi
+
 # 1) Build the checked-out SUT with its own build tool and SUT_BUILD_CMD (word-split on purpose).
 build_sut() {
   case "${SUT_BUILD_TOOL}" in

@@ -471,8 +471,16 @@ log_info "logs   : $(rel "$LOG_DIR")/"
 export OPENAI_API_KEY="$BENCH_API_KEY"
 
 # From here on every exit leaves an entry in riepilogo.json; an unexpected one
-# (e.g. a set -e failure) is recorded as ERROR.
-trap 'rm -f "$INPUT_JSON"; cleanup_c2b_output; [[ -n "$SUMMARY_DONE" ]] || write_summary ERROR' EXIT
+# (e.g. a set -e failure, Ctrl-C) is recorded as ERROR, and the unchecked file this run
+# wrote is moved to rejected-benchmarks/ — left in the module, it breaks every runbench compile.
+TARGET_WRITTEN=""
+drop_unchecked_target() {
+  [[ -n "$TARGET_WRITTEN" && -f "$TARGET" ]] || return 0
+  mkdir -p "$REJECTED_DIR" && cp -f "$TARGET" "${REJECTED_DIR}/${BENCH_CLASS}.java" 2>/dev/null || true
+  rm -f "$TARGET"
+  log_warn "generation ended with ERROR — removed $(rel "$TARGET") (copy in $(rel "$REJECTED_DIR"))"
+}
+trap 'rm -f "$INPUT_JSON"; cleanup_c2b_output; [[ -n "$SUMMARY_DONE" ]] || { drop_unchecked_target; write_summary ERROR; }' EXIT
 
 # v3_error <log file> — the exception name from a v3 crash, else "exit code".
 v3_error() { grep -m1 -oE '[A-Za-z0-9_.]*(Exception|Error)\b' "$1" 2>/dev/null | sed 's/.*\.//' || true; }
@@ -492,6 +500,7 @@ if [[ ! -f "$C2B_OUTPUT" ]]; then
   exit 1
 fi
 mv -f "$C2B_OUTPUT" "$TARGET"
+TARGET_WRITTEN=1
 cleanup_c2b_output
 step_ok
 cp -f "$TARGET" "${LOG_DIR}/original.java"
